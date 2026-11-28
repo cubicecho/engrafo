@@ -1,3 +1,9 @@
+# [4.29.0](https://github.com/cubicecho/engrafo/compare/v4.28.2...v4.29.0) (2026-11-28)
+
+### Features
+
+* **storage:** S3_PROVIDER presets, IAM roles, and deletes B2 accepts ([00e6195](https://github.com/cubicecho/engrafo/commit/00e61955f136c28bc204aade43f8b3dad3f1ae9b)), closes [#88](https://github.com/cubicecho/engrafo/issues/88)
+
 ## [4.28.2](https://github.com/cubicecho/engrafo/compare/v4.28.1...v4.28.2) (2026-11-18)
 
 ### Bug Fixes
