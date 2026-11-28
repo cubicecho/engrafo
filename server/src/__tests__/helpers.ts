@@ -108,6 +108,7 @@ export function createFakeBucket(): FakeBucket {
   };
   return {
     objects,
+    headBucket: async () => undefined,
     presignPut: async (key) => `https://s3.test/put/${key}`,
     presignGet: async (key, { download }) => `https://s3.test/get/${key}${download ? '?download' : ''}`,
     head: async (key) => {

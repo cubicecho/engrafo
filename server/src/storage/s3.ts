@@ -1,10 +1,13 @@
+import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
+  DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
+  HeadBucketCommand,
   HeadObjectCommand,
   NotFound,
   PutObjectCommand,
@@ -27,6 +30,8 @@ export interface ByteRange {
  * which SDK is behind it.
  */
 export interface Storage {
+  /** Resolves when the bucket exists and the key may reach it; throws what the service said otherwise. */
+  headBucket(): Promise<void>;
   /** A URL the browser can PUT exactly this object to — the type and length are part of the signature. */
   presignPut(key: string, options: { contentType: string; contentLength: number }): Promise<string>;
   /** A URL the browser can GET the object from, for `STORAGE_DEFAULTS.downloadUrlTtlMinutes` unless `ttlMinutes` says. */
@@ -59,18 +64,103 @@ export interface StorageSet {
 const PUT_EXPIRY_SECONDS = STORAGE_DEFAULTS.uploadUrlTtlMinutes * SECONDS_PER_MINUTE;
 const GET_EXPIRY_SECONDS = STORAGE_DEFAULTS.downloadUrlTtlMinutes * SECONDS_PER_MINUTE;
 
-function createClient(endpoint: string, config: S3Config): S3Client {
+/** The status a HEAD answers for a key with nothing at it, which the SDK cannot always name from a body. */
+const HTTP_NOT_FOUND = 404;
+
+/** The headers the SDK's flexible checksums add: the checksum itself, and the algorithm it names. */
+const FLEXIBLE_CHECKSUM_HEADER = /^x-amz-(checksum-|sdk-checksum-algorithm$)/i;
+
+/**
+ * Builds a client for one endpoint.
+ *
+ * @param endpoint - The address to send to, or null for AWS's regional default.
+ * @param config - Region, path style and credentials.
+ * @returns The client.
+ */
+function createClient(endpoint: string | null, config: S3Config): S3Client {
   return new S3Client({
-    endpoint,
-    region: config.region,
-    credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+    endpoint: endpoint ?? undefined,
+    region: config.region ?? undefined,
+    // Unset, the SDK's own chain finds the key: an IAM role, AWS_PROFILE, the AWS_* variables.
+    credentials: config.credentials ?? undefined,
     forcePathStyle: config.forcePathStyle,
-    // The SDK now adds CRC32 checksums to every PUT by default. A presigned URL
-    // would carry that checksum of an empty body, and the browser's real upload
-    // would then fail it; older MinIO releases also reject the headers outright.
+    // The SDK now adds CRC32 checksums to every PUT and validates them on every GET by
+    // default. A presigned URL would carry that checksum of an empty body, and the browser's
+    // real upload would then fail it; Backblaze B2 and older MinIO releases also refuse the
+    // headers outright. Only send one when an operation requires it.
     requestChecksumCalculation: 'WHEN_REQUIRED',
     responseChecksumValidation: 'WHEN_REQUIRED',
   });
+}
+
+/**
+ * Replaces the SDK's flexible-checksum headers on a request with Content-MD5 of its body.
+ *
+ * @param request - The request as the build step hands it on: headers, and a string or byte body.
+ */
+export function useContentMd5(request: { headers?: Record<string, string>; body?: unknown }): void {
+  const { headers, body } = request;
+  const isHashable = typeof body === 'string' || body instanceof Uint8Array;
+  if (headers === undefined || isHashable === false) {
+    return;
+  }
+  for (const name of Object.keys(headers)) {
+    if (FLEXIBLE_CHECKSUM_HEADER.test(name)) {
+      delete headers[name];
+    }
+  }
+  headers['content-md5'] = createHash('md5').update(body).digest('base64');
+}
+
+/**
+ * A DeleteObjects command whose checksum every S3-compatible service takes.
+ *
+ * @param input - The bucket and the keys.
+ * @returns The command, sending Content-MD5 instead of the SDK's CRC32.
+ *
+ * @remarks
+ * DeleteObjects is the one call here that requires a body checksum, and SDK v3 now sends
+ * `x-amz-checksum-crc32`, which Backblaze B2, Cloudflare R2 and older MinIO and Ceph refuse.
+ * Content-MD5 is what every S3-compatible service takes, AWS included. The middleware is at
+ * the build step with low priority, so it runs after the SDK's checksum and before signing.
+ */
+function deleteObjectsCommand(input: ConstructorParameters<typeof DeleteObjectsCommand>[0]): DeleteObjectsCommand {
+  const command = new DeleteObjectsCommand(input);
+  command.middlewareStack.add(
+    (next) => async (args) => {
+      useContentMd5(args.request as { headers?: Record<string, string>; body?: unknown });
+      return next(args);
+    },
+    { step: 'build', priority: 'low', name: 'engrafoContentMd5' },
+  );
+  return command;
+}
+
+/**
+ * The HTTP status an SDK error carries, whatever the service named the error.
+ *
+ * @param error - What a call threw.
+ * @returns The status, or null when the error came from no response (a refused connection, a DNS failure).
+ */
+export function httpStatus(error: unknown): number | null {
+  const isObject = typeof error === 'object' && error !== null;
+  const metadata: unknown = isObject && '$metadata' in error ? error.$metadata : null;
+  const hasStatus = typeof metadata === 'object' && metadata !== null && 'httpStatusCode' in metadata;
+  if (hasStatus === false) {
+    return null;
+  }
+  const status = metadata.httpStatusCode;
+  return typeof status === 'number' ? status : null;
+}
+
+/**
+ * Whether a HEAD failed only because nothing is at the key.
+ *
+ * @param error - What the HEAD threw.
+ * @returns True for a 404. A HEAD has no body, so some services' 404 reaches the SDK as `Unknown`, not `NotFound`.
+ */
+function isMissingObject(error: unknown): boolean {
+  return error instanceof NotFound || httpStatus(error) === HTTP_NOT_FOUND;
 }
 
 /** Content-Disposition's filename, quoted safely and with a UTF-8 form for non-ASCII names. */
@@ -118,6 +208,10 @@ function bodyStream(body: unknown): Readable {
 /** One bucket's worth of `Storage`. The clients are shared; only the bucket differs. */
 function bucketStorage(client: S3Client, signer: S3Client, Bucket: string): Storage {
   return {
+    async headBucket() {
+      await client.send(new HeadBucketCommand({ Bucket }));
+    },
+
     presignPut(key, { contentType, contentLength }) {
       return getSignedUrl(
         signer,
@@ -144,8 +238,7 @@ function bucketStorage(client: S3Client, signer: S3Client, Bucket: string): Stor
         const result = await client.send(new HeadObjectCommand({ Bucket, Key: key }));
         return { size: result.ContentLength ?? 0, contentType: result.ContentType ?? null };
       } catch (error) {
-        const isMissing = error instanceof NotFound || (error instanceof Error && error.name === 'NotFound');
-        if (isMissing) {
+        if (isMissingObject(error)) {
           return null;
         }
         throw error;
@@ -175,15 +268,23 @@ function bucketStorage(client: S3Client, signer: S3Client, Bucket: string): Stor
     },
 
     async delete(keys) {
-      if (keys.length === 0) {
+      // One key is a plain DeleteObject, which needs no body and so no checksum at all.
+      if (keys.length === 1) {
+        await client.send(new DeleteObjectCommand({ Bucket, Key: keys[0] }));
         return;
       }
       // S3 takes at most a thousand keys a call, and a folder's delete can pass more.
       for (let start = 0; start < keys.length; start += STORAGE_DEFAULTS.deleteBatchSize) {
         const batch = keys.slice(start, start + STORAGE_DEFAULTS.deleteBatchSize);
-        await client.send(
-          new DeleteObjectsCommand({ Bucket, Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true } }),
+        const result = await client.send(
+          deleteObjectsCommand({ Bucket, Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true } }),
         );
+        // DeleteObjects answers 200 even when a key failed, and says which in its body.
+        const failed = result.Errors ?? [];
+        if (failed.length > 0) {
+          const first = failed[0];
+          throw new Error(`The bucket refused to delete ${failed.length} object(s): ${first?.Key} (${first?.Code}).`);
+        }
       }
     },
   };

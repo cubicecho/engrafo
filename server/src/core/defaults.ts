@@ -504,12 +504,8 @@ export const TRASH_DEFAULTS: Readonly<TrashSettings> = Object.freeze({
 
 /** The buckets and the URLs signed for them. */
 export interface StorageSettings {
-  /** S3 region. `S3_REGION` overrides it. */
-  region: string;
   /** What `S3_BUCKET` gains to name the text bucket. `S3_TEXT_BUCKET` overrides the whole name. */
   textBucketSuffix: string;
-  /** Address buckets as a path (`host/bucket`) rather than a subdomain. `S3_FORCE_PATH_STYLE` overrides it. */
-  forcePathStyle: boolean;
   /** How long a presigned upload URL works. */
   uploadUrlTtlMinutes: number;
   /** How long a presigned download URL works. */
@@ -520,9 +516,7 @@ export interface StorageSettings {
 
 /** The shipped values of `StorageSettings`. */
 export const STORAGE_DEFAULTS: Readonly<StorageSettings> = Object.freeze({
-  region: 'us-east-1',
   textBucketSuffix: '-text',
-  forcePathStyle: true,
   uploadUrlTtlMinutes: 15,
   downloadUrlTtlMinutes: 5,
   deleteBatchSize: 1000,
@@ -534,7 +528,9 @@ export interface BackupSettings {
   exportLinkTtlMinutes: number;
   /**
    * The largest archive an import accepts, in bytes. `MAX_IMPORT_BYTES` overrides it. The archive
-   * is PUT to the bucket in one request, and S3 takes at most 5 GiB that way.
+   * is PUT to the bucket in one request, which AWS caps at 5 GiB and Backblaze B2 at 5 GB, and a
+   * browser holding one request open that long over a home connection rarely finishes it. A
+   * multipart upload would lift the limit.
    */
   maxImportBytes: number;
   /** The largest `metadata.json` read, in bytes: it is held in memory and parsed whole. */
@@ -546,8 +542,8 @@ export interface BackupSettings {
 /** The shipped values of `BackupSettings`. */
 export const BACKUP_DEFAULTS: Readonly<BackupSettings> = Object.freeze({
   exportLinkTtlMinutes: 5,
-  // 5 GiB.
-  maxImportBytes: 5_368_709_120,
+  // 1 GiB.
+  maxImportBytes: 1_073_741_824,
   // 64 MiB.
   metadataMaxBytes: 67_108_864,
   importRetentionMinutes: 1440,

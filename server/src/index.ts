@@ -38,6 +38,8 @@ import { STEPS } from './pipeline/step-list.ts';
 import { detectOcr } from './pipeline/steps/ocr.ts';
 import { detectThumbnailTools } from './pipeline/thumbnail.ts';
 import { createLocalEmbedder } from './search/embedder.ts';
+import { checkBuckets } from './storage/check.ts';
+import { S3_PROVIDER_PRESETS } from './storage/providers.ts';
 import { createS3Storage } from './storage/s3.ts';
 import { createTrashPurger } from './trash/purger.ts';
 import { createWatcher, type Watcher } from './watch/watcher.ts';
@@ -111,7 +113,8 @@ if (mergeAvailable === false) {
   console.warn('[server] Python with pikepdf and img2pdf was not found. Documents cannot be merged.');
 }
 
-const storage = createS3Storage(s3Config());
+const storageConfig = s3Config();
+const storage = createS3Storage(storageConfig);
 const events = createPipelineEvents();
 // One model for the process: the pipeline indexes with it and search embeds queries with it.
 const embedder = createLocalEmbedder({ modelsDir: modelsDir(), batchSize: SEARCH_DEFAULTS.embedBatchSize });
@@ -163,6 +166,8 @@ const server = app.listen(PORT, LISTEN_HOST, async () => {
   console.log(`[server] ready at ${appUrl()}`);
   console.log(`[server] GraphQL at ${appUrl()}/graphql`);
   console.log(`[ocr] ${ocrAvailable ? `on (${ocrLanguages()})` : 'off'}`);
+  // Not awaited: an endpoint that does not answer would otherwise hold up the backlog below.
+  void reportBuckets();
   const oidc = authHost.oidc();
   if (oidc !== null) {
     // The redirect URI is the one thing the operator has to copy into the provider, exactly.
@@ -195,6 +200,23 @@ const server = app.listen(PORT, LISTEN_HOST, async () => {
     console.log(`[merge-suggestions] rescoring ${rescored} user(s)`);
   }
 });
+/** Logs whether both buckets answer. Never throws: a bucket that is down fails each request on its own. */
+async function reportBuckets(): Promise<void> {
+  const { provider, endpoint, region, bucket, textBucket } = storageConfig;
+  const where = `${S3_PROVIDER_PRESETS[provider].label} at ${endpoint ?? `AWS (${region})`}`;
+  try {
+    const problems = await checkBuckets(storage, storageConfig);
+    for (const problem of problems) {
+      console.error(`[storage] ${problem}`);
+    }
+    if (problems.length === 0) {
+      console.log(`[storage] ${where}: files in "${bucket}", text in "${textBucket}"`);
+    }
+  } catch (error) {
+    console.error(`[storage] could not check the buckets at ${where}: ${errorMessage(error)}`);
+  }
+}
+
 // The watcher first, and waited for, so the file it is filing is either filed and removed or
 // untouched. The purger too, so a purge is not cut off between its objects and its rows, and the
 // suggester, whose rescore is one transaction. Then the pipeline: a run the exit cuts off is not a

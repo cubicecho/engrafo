@@ -4,6 +4,14 @@
 import { createRequire } from 'node:module';
 import { DATABASE_DEFAULTS } from '@cubicecho/engrafo-db/defaults';
 import {
+  DEFAULT_S3_PROVIDER,
+  parseS3Provider,
+  regionFromB2Endpoint,
+  S3_PROVIDER_PRESETS,
+  S3_PROVIDERS,
+  type S3Provider,
+} from '../storage/providers.ts';
+import {
   AUTH_DEFAULTS,
   type AuthSettings,
   BACKUP_DEFAULTS,
@@ -394,27 +402,45 @@ export function dateOrder(): DateOrder {
   return DATE_ORDERS.find((order) => order === value) ?? METADATA_DEFAULTS.dateOrder;
 }
 
+/** A static access key, as `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` and `S3_SESSION_TOKEN` give it. */
+export interface S3Credentials {
+  accessKeyId: string;
+  secretAccessKey: string;
+  /** Only for temporary credentials (AWS STS); a long-lived key has none. */
+  sessionToken?: string;
+}
+
 /** How to reach the two buckets and sign for them. */
 export interface S3Config {
-  /** Where the server reaches the buckets. */
-  endpoint: string;
+  /** Which service, for its preset and for log lines. */
+  provider: S3Provider;
+  /** Where the server reaches the buckets, or null for AWS's regional address. */
+  endpoint: string | null;
   /** Where the browser reaches them, and the host presigned URLs are signed against. */
-  publicEndpoint: string;
-  region: string;
+  publicEndpoint: string | null;
+  /** Null only when nothing names one; preflight refuses that. */
+  region: string | null;
   /** Holds what the user uploaded and what OCR produced. */
   bucket: string;
   /** Where extracted text goes. Postgres holds the metadata; the text itself is an object. */
   textBucket: string;
   /** Path-style (`host/bucket/key`) instead of virtual-hosted (`bucket.host/key`) addressing. */
   forcePathStyle: boolean;
-  accessKeyId: string;
-  secretAccessKey: string;
+  /** The key to sign with, or null to leave it to the SDK's chain (an IAM role, `AWS_PROFILE`, `AWS_*` variables). */
+  credentials: S3Credentials | null;
+}
+
+/** An environment variable with surrounding space taken off, or null when it is unset or empty. */
+function envText(value: string | undefined): string | null {
+  const text = value?.trim() ?? '';
+  return text === '' ? null : text;
 }
 
 /**
  * Reads how to reach the buckets.
  *
- * @returns The settings, with `publicEndpoint` falling back to `endpoint` and `textBucket` to the bucket's name plus a suffix.
+ * @returns The settings, with `publicEndpoint` falling back to `endpoint`, `textBucket` to the bucket's
+ *   name plus a suffix, and path style and region to the provider's preset.
  *
  * @remarks
  * Two endpoints because two parties talk to the bucket. The server reaches it however the
@@ -422,23 +448,89 @@ export interface S3Config {
  * it can resolve, and a presigned URL's signature covers the host, so it has to be signed
  * against that public address, not rewritten afterwards.
  *
- * Path-style is the default because RustFS and most self-hosted S3s have no wildcard DNS for
- * bucket subdomains. AWS still accepts it but prefers virtual-hosted, so `S3_FORCE_PATH_STYLE=false`
- * is the switch for a real S3 bucket.
+ * `S3_PROVIDER` picks a preset (`storage/providers.ts`) and nothing more: `S3_FORCE_PATH_STYLE` and
+ * `S3_REGION` still win over it. A B2 endpoint names its region, so B2 needs no `S3_REGION`.
+ * An unknown provider reads as the default here; preflight is what refuses it.
  */
 export function s3Config(): S3Config {
-  const endpoint = process.env.S3_ENDPOINT ?? '';
-  const bucket = process.env.S3_BUCKET ?? '';
+  const provider = parseS3Provider(process.env.S3_PROVIDER) ?? DEFAULT_S3_PROVIDER;
+  const preset = S3_PROVIDER_PRESETS[provider];
+  const endpoint = envText(process.env.S3_ENDPOINT);
+  const bucket = envText(process.env.S3_BUCKET) ?? '';
+  const endpointRegion = provider === 'b2' && endpoint !== null ? regionFromB2Endpoint(endpoint) : null;
   return {
+    provider,
     endpoint,
-    publicEndpoint: process.env.S3_PUBLIC_ENDPOINT || endpoint,
-    region: process.env.S3_REGION || STORAGE_DEFAULTS.region,
+    publicEndpoint: envText(process.env.S3_PUBLIC_ENDPOINT) ?? endpoint,
+    region: envText(process.env.S3_REGION) ?? endpointRegion ?? preset.defaultRegion,
     bucket,
-    textBucket: process.env.S3_TEXT_BUCKET || `${bucket}${STORAGE_DEFAULTS.textBucketSuffix}`,
-    forcePathStyle: envSwitch(process.env.S3_FORCE_PATH_STYLE, STORAGE_DEFAULTS.forcePathStyle),
-    accessKeyId: process.env.S3_ACCESS_KEY_ID ?? '',
-    secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? '',
+    textBucket: envText(process.env.S3_TEXT_BUCKET) ?? `${bucket}${STORAGE_DEFAULTS.textBucketSuffix}`,
+    forcePathStyle: envSwitch(process.env.S3_FORCE_PATH_STYLE, preset.forcePathStyle),
+    credentials: s3Credentials(),
   };
+}
+
+/** The static key, or null when neither half of one is set. Preflight refuses half of one. */
+function s3Credentials(): S3Credentials | null {
+  const accessKeyId = envText(process.env.S3_ACCESS_KEY_ID);
+  const secretAccessKey = envText(process.env.S3_SECRET_ACCESS_KEY);
+  if (accessKeyId === null || secretAccessKey === null) {
+    return null;
+  }
+  const sessionToken = envText(process.env.S3_SESSION_TOKEN);
+  return sessionToken === null ? { accessKeyId, secretAccessKey } : { accessKeyId, secretAccessKey, sessionToken };
+}
+
+/**
+ * What is wrong with the storage settings, for preflight to refuse.
+ *
+ * @returns A sentence naming the variable to fix, or null when the settings can reach a bucket.
+ *
+ * @remarks
+ * Without these every upload would get as far as asking for a presigned URL and fail there,
+ * which reads as a bug in the upload form rather than a missing variable.
+ */
+export function s3ConfigProblem(): string | null {
+  const isKnownProvider = parseS3Provider(process.env.S3_PROVIDER) !== null;
+  if (isKnownProvider === false) {
+    return `S3_PROVIDER must be one of ${S3_PROVIDERS.join(', ')}.`;
+  }
+  const config = s3Config();
+  const preset = S3_PROVIDER_PRESETS[config.provider];
+  if (config.bucket === '') {
+    return 'S3_BUCKET is required: the bucket uploads are stored in. Engrafo does not create it.';
+  }
+  if (config.endpoint === null && preset.endpointRequired) {
+    return `S3_ENDPOINT is required for ${preset.label} (S3_PROVIDER=${config.provider}), for example ${preset.endpointExample}.`;
+  }
+  for (const [name, value] of [
+    ['S3_ENDPOINT', config.endpoint],
+    ['S3_PUBLIC_ENDPOINT', config.publicEndpoint],
+  ] as const) {
+    // `rustfs:9000` parses as a URL whose scheme is `rustfs:`, so the scheme is what is checked.
+    const isHttpUrl = value === null || /^https?:$/.test(URL.parse(value)?.protocol ?? '');
+    if (isHttpUrl === false) {
+      return `${name} is not an http(s) URL: ${value}. Include the scheme, as in http://rustfs:9000.`;
+    }
+  }
+  if (config.region === null) {
+    const where = config.provider === 'b2' ? ', or use the s3.<region>.backblazeb2.com endpoint B2 shows' : '';
+    return `S3_REGION is required for ${preset.label} (S3_PROVIDER=${config.provider})${where}.`;
+  }
+  const hasKeyId = envText(process.env.S3_ACCESS_KEY_ID) !== null;
+  const hasSecret = envText(process.env.S3_SECRET_ACCESS_KEY) !== null;
+  if (hasKeyId !== hasSecret) {
+    return 'S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY go together: set both, or neither to use an IAM role on AWS.';
+  }
+  const hasSessionToken = envText(process.env.S3_SESSION_TOKEN) !== null;
+  if (hasSessionToken && config.credentials === null) {
+    return 'S3_SESSION_TOKEN is part of a temporary key: set S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY with it.';
+  }
+  // Only AWS has a credential chain worth falling back to; anywhere else no key is a mistake.
+  if (config.credentials === null && config.provider !== 's3') {
+    return `S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are required for ${preset.label}.`;
+  }
+  return null;
 }
 
 /** The watched folder, as configured. */

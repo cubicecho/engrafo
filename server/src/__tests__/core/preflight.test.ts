@@ -36,14 +36,22 @@ describe('preflight', () => {
     expect(runPreflight()).toEqual({ status: 0, stderr: '' });
   });
 
-  it.each([['DATABASE_URL'], ['S3_ENDPOINT'], ['S3_BUCKET'], ['S3_ACCESS_KEY_ID'], ['S3_SECRET_ACCESS_KEY']])(
-    'refuses to start without %s',
-    (name) => {
-      const { status, stderr } = runPreflight({ [name]: '' });
-      expect(status).toBe(1);
-      expect(stderr).toContain(`${name} is required`);
-    },
-  );
+  it.each([['DATABASE_URL'], ['S3_ENDPOINT'], ['S3_BUCKET']])('refuses to start without %s', (name) => {
+    const { status, stderr } = runPreflight({ [name]: '' });
+    expect(status).toBe(1);
+    expect(stderr).toContain(`${name} is required`);
+  });
+
+  it.each([['S3_ACCESS_KEY_ID'], ['S3_SECRET_ACCESS_KEY']])('refuses to start with %s and not its pair', (name) => {
+    const { status, stderr } = runPreflight({ [name]: '' });
+    expect(status).toBe(1);
+    expect(stderr).toContain('S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY go together');
+  });
+
+  it('starts on AWS with no endpoint and no key, for an IAM role', () => {
+    const aws = { S3_PROVIDER: 's3', S3_REGION: 'eu-west-1', S3_ENDPOINT: '', S3_ACCESS_KEY_ID: '' };
+    expect(runPreflight({ ...aws, S3_SECRET_ACCESS_KEY: '' })).toEqual({ status: 0, stderr: '' });
+  });
 
   it.each([
     ['an unset secret', ''],
