@@ -11,7 +11,6 @@ import { LoadState } from '@/components/load-state';
 import { PropertyList, PropertyRow } from '@/components/property-list';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { CopyButton } from '@/components/ui/copy-button';
 import { Plus } from '@/components/ui/icons';
 import { messageOf } from '@/lib/error-message';
 import { formatAgo, formatDate, joinStats } from '@/lib/format';
@@ -93,9 +92,10 @@ export function McpSettings() {
                 <PropertyRow
                   label="Endpoint"
                   value={endpoint}
-                  valueClassName="font-mono text-xs"
+                  code
                   hint="Streamable HTTP. Send a key as Authorization: Bearer."
-                  actionSlot={<CopyButton value={endpoint} label="Copy endpoint URL" />}
+                  copyValue={endpoint}
+                  copyLabel="Copy endpoint URL"
                 />
               }
             />
