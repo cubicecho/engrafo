@@ -181,18 +181,20 @@ domain.
 | --- | --- | --- |
 | `DATABASE_URL` | — | **Required.** Postgres connection string. |
 | `BETTER_AUTH_SECRET` | — | **Required in production**, at least 32 characters. Signs sessions and hashes magic-link tokens. `openssl rand -hex 32`. |
-| `S3_ENDPOINT` | — | **Required.** Where the *server* reaches the bucket. |
+| `S3_PROVIDER` | `rustfs` | Which service the buckets are on: `rustfs`, `minio`, `s3` (AWS), `b2` (Backblaze), `r2` (Cloudflare) or `generic`. It only picks the path style and region below; see [Object storage](#object-storage). |
+| `S3_ENDPOINT` | — | Where the *server* reaches the bucket. **Required** for every provider but `s3`, where the SDK works out AWS's regional address. |
 | `S3_BUCKET` | — | **Required.** Bucket for uploaded files and OCR archives. Engrafo does not create it. |
 | `S3_TEXT_BUCKET` | `$S3_BUCKET-text` | Bucket for extracted text. Must exist too. |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | — | **Required.** Bucket credentials. |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | — | Bucket credentials, both or neither. **Required** for every provider but `s3`; on AWS, leave both unset to use an IAM role, `AWS_PROFILE` or the `AWS_*` variables. |
+| `S3_SESSION_TOKEN` | — | Only with a temporary (STS) key. |
 | `S3_PUBLIC_ENDPOINT` | `S3_ENDPOINT` | Where the *browser* reaches the bucket. Presigned URLs are signed for this host, and the bucket has to answer CORS for the page's origin. |
-| `S3_REGION` | `us-east-1` | RustFS ignores it; AWS does not. |
-| `S3_FORCE_PATH_STYLE` | `true` | Address buckets as `host/bucket` (RustFS, MinIO). Set `false` for AWS S3, which prefers `bucket.host`. |
+| `S3_REGION` | the provider's | `us-east-1` for `rustfs`, `minio` and `generic`, `auto` for `r2`, read from the endpoint for `b2`. **Required** for `s3`. |
+| `S3_FORCE_PATH_STYLE` | the provider's | `true` addresses buckets as `host/bucket` (`rustfs`, `minio`, `generic`, `r2`); `false` as `bucket.host` (`s3`, `b2`). Set it to override the provider. |
 | `APP_URL` | the request's own address | Public URL; magic-link URLs and the OIDC redirect URI are built from it. Unset, each request uses the scheme and host the browser came in on (forwarded ones only through a `TRUST_PROXY` hop). |
 | `PORT` | `3004` | Port the server listens on. |
 | `DB_CONNECT_TIMEOUT_MS` | `60000` | How long boot waits for Postgres before giving up. |
 | `MAX_UPLOAD_BYTES` | `104857600` | Largest accepted upload, 100 MiB by default. |
-| `MAX_IMPORT_BYTES` | `5368709120` | Largest archive **Settings → Backup** imports, 5 GiB by default (S3's limit for one PUT). |
+| `MAX_IMPORT_BYTES` | `1073741824` | Largest archive **Settings → Backup** imports, 1 GiB by default. The archive goes to the bucket in one PUT, which AWS caps at 5 GiB and B2 at 5 GB; uploading in parts is [#88](https://github.com/cubicecho/engrafo/issues/88). |
 | `OCR_ENABLED` | `true` | Set to `false` to turn OCR off. Also needs `ocrmypdf` on PATH — the image has it. |
 | `OCR_DEFAULT` | `true` | Whether the upload form's OCR toggle starts on. |
 | `OCR_LANGUAGES` | `eng` | Tesseract languages joined with `+` (`eng+deu`). Each needs its traineddata installed. |
@@ -228,6 +230,50 @@ animated GIF is read from its first frame.
 Engrafo ships no mail provider. With magic links on, the link is written to the
 server log, and that is the delivery channel — pipe the log somewhere you can
 read, or run with `SECURE_LOCAL_NET=true`.
+
+### Object storage
+
+Engrafo works with any S3-compatible service. The compose files run RustFS beside it, and
+nothing needs setting for that. For anything else, set `S3_PROVIDER` and the variables
+it asks for. Boot refuses a setting that is missing, and once listening, it checks
+both buckets and logs a `[storage]` line naming the variable if one does not answer.
+
+| Service | `S3_PROVIDER` | `S3_ENDPOINT` | Region |
+| --- | --- | --- | --- |
+| RustFS | `rustfs` (default) | `http://rustfs:9000` | `us-east-1` |
+| MinIO | `minio` | `http://minio:9000` | `us-east-1` |
+| AWS S3 | `s3` | leave unset | `S3_REGION`, required |
+| Backblaze B2 | `b2` | `https://s3.<region>.backblazeb2.com` | read from the endpoint |
+| Cloudflare R2 | `r2` | `https://<account id>.r2.cloudflarestorage.com` | `auto` |
+| Garage, SeaweedFS, Ceph, Wasabi, … | `generic` | the service's S3 address | `S3_REGION` if it is not `us-east-1` |
+
+Two buckets have to exist before the first start: `S3_BUCKET` and `S3_TEXT_BUCKET`
+(default `<bucket>-text`). The key needs to get, put, head and delete objects in both,
+and to head the buckets (on AWS, `s3:ListBucket`) for the boot check. On a hosted service,
+`S3_PUBLIC_ENDPOINT` is usually the same as `S3_ENDPOINT` and can be left out.
+
+**The bucket has to answer CORS.** The browser uploads straight to the bucket with a
+presigned PUT and reads document text with a presigned GET, both from the page's
+origin. Without a CORS rule, uploads fail in the browser while everything on the server
+works. Allow `GET`, `PUT` and `HEAD` from the address you open Engrafo at, with the
+`content-type` header. Allowing any origin is fine, because the signed URL is the credential and
+neither request carries cookies.
+
+- **RustFS:** the compose files set `RUSTFS_CORS_ALLOWED_ORIGINS: "*"`.
+- **MinIO:** recent releases answer CORS for every origin by default. Older ones take
+  `MINIO_API_CORS_ALLOW_ORIGIN`.
+- **AWS S3 and R2:** add a CORS configuration to both buckets, for example:
+
+  ```json
+  [{ "AllowedOrigins": ["https://engrafo.example.com"], "AllowedMethods": ["GET", "PUT", "HEAD"],
+     "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
+  ```
+
+  `aws s3api put-bucket-cors --bucket <bucket> --cors-configuration '{"CORSRules": [ … ]}'`
+  on AWS; on R2, paste the list into the bucket's **Settings → CORS policy**.
+- **Backblaze B2:** set the rule with the B2 CLI (`b2 bucket update --cors-rules`) or in the
+  bucket's CORS settings, and make sure it covers the S3-compatible API, not only B2's native
+  one. The rule's `allowedOperations` are `s3_get`, `s3_put` and `s3_head`.
 
 ### The watched folder
 
