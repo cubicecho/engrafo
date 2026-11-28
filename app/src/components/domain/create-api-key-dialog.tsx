@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { CodeBlock } from '@/components/ui/code';
 import { CopyButton } from '@/components/ui/copy-button';
 import { FormElement } from '@/components/ui/form-element';
+import { SecretReveal } from '@/components/ui/secret-reveal';
 import { messageOf } from '@/lib/error-message';
 
 const CreateApiKey = graphql(`
@@ -105,16 +106,11 @@ export function CreateApiKeyDialog({ endpoint, onCreated, onClose }: CreateApiKe
         description="An MCP client with it can list, search and read the folders you share — nothing else."
         contentSlot={
           <div className="grid gap-4">
-            <Alert
-              variant="warning"
+            <SecretReveal
+              value={key}
+              label="API key"
               title="Copy it now"
               description="Only its hash is kept, so it will not be shown again. A lost key is revoked and replaced."
-            />
-            <CodeBlock
-              title="API key"
-              content={key}
-              wrap
-              actionSlot={<CopyButton value={key} label="Copy API key" />}
             />
             <CodeBlock
               title="Claude Code"

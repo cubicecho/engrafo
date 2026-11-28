@@ -3,7 +3,6 @@ import { CardLayout } from '@/components/card-layout';
 import { ConfirmButton } from '@/components/confirm-button';
 import { PropertyList, PropertyRow } from '@/components/property-list';
 import { Button } from '@/components/ui/button';
-import { CopyButton } from '@/components/ui/copy-button';
 import { Pencil, Undo2 } from '@/components/ui/icons';
 import { formatCalendarDay } from '@/lib/calendar-day';
 import { formatAgo, formatDate } from '@/lib/format';
@@ -88,8 +87,9 @@ export function DocumentDetailsCard({
               <PropertyRow
                 label="Checksum"
                 value={checksumSha256 ?? '—'}
-                valueClassName="font-mono text-xs break-all"
-                actionSlot={checksumSha256 ? <CopyButton value={checksumSha256} label="Copy checksum" /> : null}
+                code
+                copyValue={checksumSha256 ?? undefined}
+                copyLabel="Copy checksum"
               />
             </>
           }

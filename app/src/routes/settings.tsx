@@ -188,7 +188,7 @@ export function SettingsRoute() {
                             <PropertyRow
                               label="Accepted types"
                               value={data.serverConfig.acceptedMimeTypes.join(', ')}
-                              valueClassName="font-mono text-xs"
+                              code
                             />
                           </>
                         }
@@ -219,7 +219,13 @@ export function SettingsRoute() {
                     contentSlot={
                       <PropertyList
                         contentSlot={
-                          <PropertyRow label="Version" value={data.serverConfig.version} valueClassName="font-mono" />
+                          <PropertyRow
+                            label="Version"
+                            value={data.serverConfig.version}
+                            code
+                            copyValue={data.serverConfig.version}
+                            copyLabel="Copy version"
+                          />
                         }
                       />
                     }
