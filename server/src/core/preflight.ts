@@ -2,7 +2,7 @@
 // token. Imported for its side effects as the very first import of index.ts, so
 // a misconfigured instance fails with a sentence rather than a stack trace.
 
-import { DATE_ORDERS, DEV_SECRET, OIDC_CLIENT_AUTH_METHODS, PLACEHOLDER_SECRET } from './config.ts';
+import { DATE_ORDERS, DEV_SECRET, OIDC_CLIENT_AUTH_METHODS, PLACEHOLDER_SECRET, s3ConfigProblem } from './config.ts';
 import { AUTH_DEFAULTS } from './defaults.ts';
 
 function fatal(message: string): never {
@@ -14,12 +14,9 @@ if (!process.env.DATABASE_URL) {
   fatal('DATABASE_URL is required. Copy .env.example to .env, then run `npm run db:up` for a local Postgres.');
 }
 
-// Without these every upload would get as far as asking for a presigned URL and
-// fail there, which reads as a bug in the upload form rather than a missing env var.
-for (const name of ['S3_ENDPOINT', 'S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY']) {
-  if (!process.env[name]) {
-    fatal(`${name} is required. Copy .env.example to .env, then run \`npm run db:up\` for a local RustFS.`);
-  }
+const storageProblem = s3ConfigProblem();
+if (storageProblem !== null) {
+  fatal(`${storageProblem} For development, copy .env.example to .env and run \`npm run db:up\` for a local RustFS.`);
 }
 
 if (process.env.NODE_ENV === 'production') {

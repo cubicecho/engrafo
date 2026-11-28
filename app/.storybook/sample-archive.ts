@@ -139,7 +139,7 @@ export function pageThumbnail(seed: number): string {
 }
 
 /** S3's single-PUT ceiling, the server's default. */
-const SAMPLE_MAX_IMPORT_BYTES = 5_368_709_120;
+const SAMPLE_MAX_IMPORT_BYTES = 1_073_741_824;
 
 type Resolvers = { Query?: Record<string, unknown>; Mutation?: Record<string, unknown> };
 

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dateOrder, envPositiveInteger, s3Config, watchConfig } from '../../core/config.ts';
-import { METADATA_DEFAULTS, STORAGE_DEFAULTS, WATCH_DEFAULTS } from '../../core/defaults.ts';
+import { dateOrder, envPositiveInteger, s3Config, s3ConfigProblem, watchConfig } from '../../core/config.ts';
+import { METADATA_DEFAULTS, WATCH_DEFAULTS } from '../../core/defaults.ts';
+import { DEFAULT_S3_PROVIDER, S3_PROVIDER_PRESETS } from '../../storage/providers.ts';
 
 const FALLBACK = 7;
 
@@ -23,24 +24,131 @@ describe('envPositiveInteger', () => {
   });
 });
 
-describe('s3Config forcePathStyle', () => {
+/** Every storage variable, unset, so a case names only what it is about. */
+const NO_STORAGE_ENV = [
+  'S3_PROVIDER',
+  'S3_ENDPOINT',
+  'S3_PUBLIC_ENDPOINT',
+  'S3_REGION',
+  'S3_BUCKET',
+  'S3_TEXT_BUCKET',
+  'S3_FORCE_PATH_STYLE',
+  'S3_ACCESS_KEY_ID',
+  'S3_SECRET_ACCESS_KEY',
+  'S3_SESSION_TOKEN',
+];
+
+/** Stubs the storage variables: those named, and every other one unset. */
+function stubStorageEnv(values: Record<string, string>): void {
+  for (const name of NO_STORAGE_ENV) {
+    vi.stubEnv(name, values[name]);
+  }
+}
+
+describe('s3Config', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it('defaults to path-style', () => {
-    vi.stubEnv('S3_FORCE_PATH_STYLE', undefined);
-    expect(s3Config().forcePathStyle).toBe(STORAGE_DEFAULTS.forcePathStyle);
+  it('is RustFS by default, path-style in us-east-1, as every compose file here runs it', () => {
+    stubStorageEnv({ S3_ENDPOINT: 'http://rustfs:9000', S3_BUCKET: 'engrafo' });
+    expect(s3Config()).toMatchObject({
+      provider: DEFAULT_S3_PROVIDER,
+      endpoint: 'http://rustfs:9000',
+      publicEndpoint: 'http://rustfs:9000',
+      region: 'us-east-1',
+      textBucket: 'engrafo-text',
+      forcePathStyle: true,
+      credentials: null,
+    });
   });
 
-  it('turns off with S3_FORCE_PATH_STYLE=false', () => {
-    vi.stubEnv('S3_FORCE_PATH_STYLE', 'false');
+  it('turns path-style off with S3_FORCE_PATH_STYLE=false', () => {
+    stubStorageEnv({ S3_FORCE_PATH_STYLE: 'false' });
     expect(s3Config().forcePathStyle).toBe(false);
   });
 
-  it('ignores a value that is neither yes nor no', () => {
-    vi.stubEnv('S3_FORCE_PATH_STYLE', 'maybe');
-    expect(s3Config().forcePathStyle).toBe(STORAGE_DEFAULTS.forcePathStyle);
+  it('ignores a path-style value that is neither yes nor no', () => {
+    stubStorageEnv({ S3_FORCE_PATH_STYLE: 'maybe' });
+    expect(s3Config().forcePathStyle).toBe(S3_PROVIDER_PRESETS[DEFAULT_S3_PROVIDER].forcePathStyle);
+  });
+
+  it('addresses AWS by host, with no endpoint, and leaves the key to the SDK when none is set', () => {
+    stubStorageEnv({ S3_PROVIDER: 'S3', S3_REGION: 'eu-west-1', S3_BUCKET: 'docs' });
+    expect(s3Config()).toMatchObject({
+      provider: 's3',
+      endpoint: null,
+      publicEndpoint: null,
+      region: 'eu-west-1',
+      forcePathStyle: false,
+      credentials: null,
+    });
+  });
+
+  it('lets S3_FORCE_PATH_STYLE win over the preset', () => {
+    stubStorageEnv({ S3_PROVIDER: 's3', S3_FORCE_PATH_STYLE: 'true' });
+    expect(s3Config().forcePathStyle).toBe(true);
+  });
+
+  it('reads the region out of a B2 endpoint', () => {
+    stubStorageEnv({ S3_PROVIDER: 'b2', S3_ENDPOINT: 'https://s3.us-west-004.backblazeb2.com' });
+    expect(s3Config().region).toBe('us-west-004');
+  });
+
+  it('signs R2 for the region auto', () => {
+    stubStorageEnv({ S3_PROVIDER: 'r2', S3_ENDPOINT: 'https://abc.r2.cloudflarestorage.com' });
+    expect(s3Config().region).toBe('auto');
+  });
+
+  it('carries a session token with the key', () => {
+    stubStorageEnv({ S3_ACCESS_KEY_ID: 'id', S3_SECRET_ACCESS_KEY: 'secret', S3_SESSION_TOKEN: 'token' });
+    expect(s3Config().credentials).toEqual({ accessKeyId: 'id', secretAccessKey: 'secret', sessionToken: 'token' });
+  });
+});
+
+describe('s3ConfigProblem', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const KEY = { S3_ACCESS_KEY_ID: 'id', S3_SECRET_ACCESS_KEY: 'secret' };
+
+  it.each([
+    ['RustFS', { S3_ENDPOINT: 'http://rustfs:9000', S3_BUCKET: 'engrafo', ...KEY }],
+    ['AWS with a key', { S3_PROVIDER: 's3', S3_REGION: 'eu-west-1', S3_BUCKET: 'docs', ...KEY }],
+    ['AWS with an IAM role', { S3_PROVIDER: 's3', S3_REGION: 'eu-west-1', S3_BUCKET: 'docs' }],
+    ['B2', { S3_PROVIDER: 'b2', S3_ENDPOINT: 'https://s3.eu-central-003.backblazeb2.com', S3_BUCKET: 'd', ...KEY }],
+    ['R2', { S3_PROVIDER: 'r2', S3_ENDPOINT: 'https://abc.r2.cloudflarestorage.com', S3_BUCKET: 'd', ...KEY }],
+  ])('accepts %s', (_name, env) => {
+    stubStorageEnv(env);
+    expect(s3ConfigProblem()).toBeNull();
+  });
+
+  it.each([
+    ['an unknown provider', { S3_PROVIDER: 'gcs' }, 'S3_PROVIDER must be one of'],
+    ['no bucket', { S3_ENDPOINT: 'http://rustfs:9000', ...KEY }, 'S3_BUCKET is required'],
+    ['no endpoint off AWS', { S3_BUCKET: 'd', ...KEY }, 'S3_ENDPOINT is required for RustFS'],
+    [
+      'an endpoint with no scheme',
+      { S3_ENDPOINT: 'rustfs:9000', S3_BUCKET: 'd', ...KEY },
+      'S3_ENDPOINT is not an http(s) URL',
+    ],
+    ['AWS with no region', { S3_PROVIDER: 's3', S3_BUCKET: 'd', ...KEY }, 'S3_REGION is required for AWS S3'],
+    [
+      'B2 at an endpoint that names no region',
+      { S3_PROVIDER: 'b2', S3_ENDPOINT: 'https://b2.example.com', S3_BUCKET: 'd', ...KEY },
+      'S3_REGION is required for Backblaze B2',
+    ],
+    ['half a key', { S3_ENDPOINT: 'http://rustfs:9000', S3_BUCKET: 'd', S3_ACCESS_KEY_ID: 'id' }, 'go together'],
+    [
+      'a session token alone',
+      { S3_PROVIDER: 's3', S3_REGION: 'eu-west-1', S3_BUCKET: 'd', S3_SESSION_TOKEN: 't' },
+      'S3_SESSION_TOKEN is part of a temporary key',
+    ],
+    ['no key off AWS', { S3_ENDPOINT: 'http://rustfs:9000', S3_BUCKET: 'd' }, 'are required for RustFS'],
+  ])('refuses %s', (_name, env, message) => {
+    stubStorageEnv(env);
+    expect(s3ConfigProblem()).toContain(message);
   });
 });
 
