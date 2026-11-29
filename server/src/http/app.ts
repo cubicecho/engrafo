@@ -1,6 +1,6 @@
 import type { DB } from '@cubicecho/engrafo-db';
 import express, { type Express } from 'express';
-import type { AuthHost } from '../auth/auth-host.ts';
+import type { Auth } from '../auth/better-auth.ts';
 import type { RateLimiter } from '../auth/rate-limit.ts';
 import { mountExport } from '../backup/endpoint.ts';
 import { type Backups, createBackups } from '../backup/state.ts';
@@ -22,8 +22,8 @@ export const HEALTH_PATH = '/healthz';
 /** Everything the app is built from. Nothing is reached for globally, so a test hands in its own. */
 export interface AppDeps {
   db: DB;
-  /** Hands out the current auth instance. Pairing a provider rebuilds it while the server runs. */
-  authHost: AuthHost;
+  /** The better-auth instance. Pairing a provider changes its rows, never the instance. */
+  auth: Auth;
   limiter: RateLimiter;
   storage: StorageSet;
   events: PipelineEvents;
@@ -64,8 +64,7 @@ export function createApp({ staticDir, backups = createBackups(), ...deps }: App
     res.status(status).json(health);
   });
   // Before the static handler too: its SPA fallback would answer both paths with the app.
-  // Always mounted, because a provider can be paired while the server runs.
-  mountSso(app, graphqlDeps.authHost);
+  mountSso(app, graphqlDeps.auth);
   // Before the static handler as well, for the same reason.
   mountMcp(app, graphqlDeps);
   // And again: the export link is followed by the browser, not fetched by the app.

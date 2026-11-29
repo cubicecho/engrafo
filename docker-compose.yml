@@ -33,8 +33,9 @@ services:
       EXPOSE_MAGIC_LINK: ${EXPOSE_MAGIC_LINK:-false}
       SESSION_STORE: ${SESSION_STORE:-memory}
       TRUST_PROXY: ${TRUST_PROXY:-false}
-      # Sign-in through an OIDC provider; empty leaves it off. The redirect URI
-      # to register is <the address you open Engrafo at>/api/auth/callback/oidc.
+      # Sign-in through an OIDC provider; empty leaves it off. The client must
+      # have a secret, and the redirect URI to register is
+      # <the address you open Engrafo at>/api/auth/sso/callback/oidc.
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}

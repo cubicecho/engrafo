@@ -4,7 +4,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { fixedAuthHost } from '../../auth/auth-host.ts';
 import type { Auth } from '../../auth/better-auth.ts';
 import { createRateLimiter } from '../../auth/rate-limit.ts';
 import { HttpStatus } from '../../core/wire.ts';
@@ -106,7 +105,7 @@ describe('/mcp', () => {
 
     const app = createApp({
       db,
-      authHost: fixedAuthHost(auth),
+      auth,
       limiter: createRateLimiter(),
       storage,
       events: createPipelineEvents(),

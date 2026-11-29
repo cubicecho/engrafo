@@ -5,8 +5,8 @@ import { z } from 'zod';
 import { magicLinkExposed, magicLinkRequired } from '../core/config.ts';
 import type { Context } from '../core/context.ts';
 import { badInput, requireAuth, unauthenticated } from '../core/errors.ts';
-import { SSO_START_PATH } from '../http/sso.ts';
-import { effectiveOidc } from '../sso/settings.ts';
+import { ssoSignInPath } from '../http/sso.ts';
+import { listProviders } from '../sso/resolvers.ts';
 import { requestMagicLink } from './better-auth.ts';
 
 const AUTH_SDL = parse(`
@@ -16,12 +16,14 @@ const AUTH_SDL = parse(`
     secureLocalNet: Boolean!
     "Whether signing in means following a link."
     magicLink: Boolean!
-    "The OIDC provider to sign in with (OIDC_ISSUER, or the paired one), or null when there is none."
-    sso: SsoProvider
+    "The OIDC providers to sign in with (OIDC_ISSUER's and the paired ones), one button each. Empty when none."
+    ssoProviders: [SsoProvider!]!
   }
 
   "An OpenID Connect provider the login page offers."
   type SsoProvider {
+    "The provider's id: the last part of signInPath."
+    providerId: String!
     "What the button calls it (OIDC_NAME, or the name in the setup URL)."
     name: String!
     "Where the button sends the browser, on this origin."
@@ -146,11 +148,15 @@ export function applyAuthExtension(schema: GraphQLSchema): GraphQLSchema {
   queries.me.resolve = (_parent: unknown, _args: unknown, context: Context) => loadUser(context, requireAuth(context));
 
   queries.authConfig.resolve = async (_parent: unknown, _args: unknown, context: Context) => {
-    const { config: oidc } = await effectiveOidc(context.db);
+    const { providers } = await listProviders(context);
     return {
       secureLocalNet: magicLinkRequired() === false,
       magicLink: magicLinkRequired(),
-      sso: oidc === null ? null : { name: oidc.name, signInPath: SSO_START_PATH },
+      ssoProviders: providers.map(({ providerId, name }) => ({
+        providerId,
+        name,
+        signInPath: ssoSignInPath(providerId),
+      })),
     };
   };
 
@@ -190,12 +196,12 @@ export function applyAuthExtension(schema: GraphQLSchema): GraphQLSchema {
     // Spent, expired and made-up tokens all throw, and all mean the same thing:
     // this sign-in has to be started again. None of them is an expired session.
     const result = await context.auth.api
-      .verifyOneTimeToken({ body: { token: args.token }, headers: new Headers() })
+      .verifyOidcSignIn({ body: { token: args.token }, headers: new Headers() })
       .catch(() => null);
     if (result === null) {
       throw badInput('Invalid or expired sign-in');
     }
-    return { token: result.session.token, user: await loadUser(context, result.user.id) };
+    return { token: result.token, user: await loadUser(context, result.userId) };
   };
 
   fields.signOut.resolve = async (_parent: unknown, _args: unknown, context: Context) => {

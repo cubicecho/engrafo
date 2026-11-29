@@ -1,8 +1,7 @@
 import type { DB } from '@cubicecho/engrafo-db';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import express, { type Express, type Request, type Response } from 'express';
-import type { AuthHost } from '../auth/auth-host.ts';
-import { API_KEY_PREFIX } from '../auth/better-auth.ts';
+import { API_KEY_PREFIX, type Auth } from '../auth/better-auth.ts';
 import { MCP_DEFAULTS } from '../core/defaults.ts';
 import { errorMessage } from '../core/errors.ts';
 import { HttpStatus } from '../core/wire.ts';
@@ -21,7 +20,7 @@ export const MCP_PATH = '/mcp';
 /** What the MCP endpoint reads requests against. */
 export interface McpEndpointDeps {
   db: DB;
-  authHost: AuthHost;
+  auth: Auth;
   storage: StorageSet;
   embedder: Embedder;
 }
@@ -47,12 +46,12 @@ function keyOf(req: Request): string | undefined {
 /**
  * Who a key belongs to.
  *
- * @param authHost - The current auth instance, which checks the key and records its use.
+ * @param auth - The auth instance, which checks the key and records its use.
  * @param key - The key as sent.
  * @returns The owner's id, or null for a key that is unknown, revoked or expired.
  */
-async function ownerOf(authHost: AuthHost, key: string): Promise<string | null> {
-  const { valid, key: verified } = await authHost.current().api.verifyApiKey({ body: { key } });
+async function ownerOf(auth: Auth, key: string): Promise<string | null> {
+  const { valid, key: verified } = await auth.api.verifyApiKey({ body: { key } });
   return valid && verified ? verified.referenceId : null;
 }
 
@@ -64,14 +63,14 @@ function refuse(res: Response, status: number, message: string): void {
  * Mounts `/mcp` on the app. Before the static handler, whose SPA fallback would answer it.
  *
  * @param app - The Express app.
- * @param deps - The database, the auth host, the buckets and the embedder.
+ * @param deps - The database, the auth instance, the buckets and the embedder.
  */
-export function mountMcp(app: Express, { db, authHost, storage, embedder }: McpEndpointDeps): void {
+export function mountMcp(app: Express, { db, auth, storage, embedder }: McpEndpointDeps): void {
   // `all`, not `post`: clients also send GET (for a stream) and DELETE (to end a session), and
   // the transport answers both itself rather than Express's HTML 404.
   app.all(MCP_PATH, express.json({ limit: MCP_DEFAULTS.bodyLimit }), async (req, res) => {
     const key = keyOf(req);
-    const userId = key === undefined ? null : await ownerOf(authHost, key);
+    const userId = key === undefined ? null : await ownerOf(auth, key);
     if (userId === null) {
       refuse(res, HttpStatus.Unauthorized, UNAUTHORIZED_MESSAGE);
       return;

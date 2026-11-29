@@ -22,7 +22,6 @@ export default defineConfig({
     port: 3000,
     proxy: {
       '/graphql': SERVER_URL,
-      '/sso': SERVER_URL,
       '/api/auth': SERVER_URL,
       '/mcp': SERVER_URL,
       // An export link is followed by the browser itself, so it has to reach the server too.

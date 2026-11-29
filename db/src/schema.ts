@@ -6,5 +6,6 @@ export * from './models/merge-suggestions.ts';
 export * from './models/oidc-settings.ts';
 export * from './models/processing-steps.ts';
 export * from './models/saved-searches.ts';
+export * from './models/sso-providers.ts';
 export * from './models/users.ts';
 export * from './models/vision-settings.ts';

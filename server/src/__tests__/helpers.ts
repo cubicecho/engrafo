@@ -12,7 +12,6 @@ import { pushSchema } from 'drizzle-kit/api-postgres';
 import { drizzle } from 'drizzle-orm/pglite';
 import { strToU8, zipSync } from 'fflate';
 import { type ExecutionResult, graphql } from 'graphql';
-import { type AuthHost, fixedAuthHost } from '../auth/auth-host.ts';
 import { type Auth, createAuth, type MagicLink } from '../auth/better-auth.ts';
 import { createRateLimiter, type RateLimiter } from '../auth/rate-limit.ts';
 import { type Backups, createBackups } from '../backup/state.ts';
@@ -58,22 +57,51 @@ export interface TestAuth {
   links: MagicLink[];
 }
 
+/** What a test may change about its auth instance. */
+export interface TestAuthOptions {
+  /**
+   * The environment's OIDC provider, as index.ts passes it. Left out, the `oidc` row is left alone, whatever
+   * the environment says. Every instance on one database must agree on it.
+   */
+  pinned?: OidcConfig | null;
+  /**
+   * When the server started, which opens the setup window. Pass one long enough ago to play an instance
+   * whose window has closed.
+   *
+   * @defaultValue now
+   */
+  startedAt?: Date;
+}
+
 /**
  * better-auth over the test db, with magic links captured instead of logged.
  *
  * @param db - The test database.
- * @param [oidc] - An OIDC provider to sign in with. None by default, whatever the environment says.
+ * @param [options] - What to change.
  */
-export function createTestAuth(db: TestDb, oidc: OidcConfig | null = null): TestAuth {
+export function createTestAuth(db: TestDb, { pinned, startedAt }: TestAuthOptions = {}): TestAuth {
   const links: MagicLink[] = [];
   const auth = createAuth(db, {
     secret: TEST_SECRET,
-    oidc,
+    ...(pinned === undefined ? {} : { pinned }),
+    startedAt,
     sendMagicLink: async (link) => {
       links.push(link);
     },
   });
   return { auth, links };
+}
+
+/**
+ * Opens a session for a user, as a sign-in would.
+ *
+ * @param auth - The instance the session must be read back through: sessions may live in its memory.
+ * @param userId - The user.
+ * @returns The bearer token.
+ */
+export async function createSessionToken(auth: Auth, userId: string): Promise<string> {
+  const session = await (await auth.$context).internalAdapter.createSession(userId);
+  return session.token;
 }
 
 /** Who a session token signs in as, through the same call a request's context makes. */
@@ -152,8 +180,6 @@ export interface TestClient {
 export interface ClientOptions {
   /** Pass one to share sessions and captured magic links across clients. Defaults to a fresh `createTestAuth(db).auth`. */
   auth?: Auth;
-  /** Pass one to see pairing rebuild it. Defaults to a host that always hands out `auth`. */
-  authHost?: AuthHost;
   /** Pass a small one to reach the budget. Defaults to `createRateLimiter()`. */
   limiter?: RateLimiter;
   /** Client address the limiter keys on. Defaults to `TEST_IP`. */
@@ -182,7 +208,7 @@ export function createClient(db: TestDb, userId: string | null, options: ClientO
   const storage = options.storage ?? createFakeStorage();
   const events = options.events ?? createPipelineEvents();
   const { limiter = createRateLimiter(), ip = TEST_IP, token } = options;
-  const authHost = options.authHost ?? fixedAuthHost(options.auth ?? createTestAuth(db).auth);
+  const auth = options.auth ?? createTestAuth(db).auth;
   const backups = options.backups ?? createBackups();
   const mergeSuggester =
     options.mergeSuggester ?? createMergeSuggester({ db, storage, events: createPipelineEvents() });
@@ -191,9 +217,7 @@ export function createClient(db: TestDb, userId: string | null, options: ClientO
     const headers = new Headers(token === undefined ? {} : { authorization: `Bearer ${token}` });
     const contextValue: Context = {
       db,
-      // Per run, as the handler does per request: a pairing may have rebuilt it since the last one.
-      auth: authHost.current(),
-      authHost,
+      auth,
       limiter,
       ip,
       userId,

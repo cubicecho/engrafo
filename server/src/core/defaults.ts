@@ -62,6 +62,13 @@ export interface AuthSettings {
   oidcClientAuth: 'client_secret_basic' | 'client_secret_post';
   /** How long pairing waits on the provider before calling it unreachable. */
   oidcPairingTimeoutMs: number;
+  /** How many OIDC providers may be paired at once, beside the environment's. */
+  oidcMaxProviders: number;
+  /**
+   * How long after the server starts a provider may be paired from the login page while the instance has
+   * no accounts. Past it, a restart opens it again; the admin may pair from Settings at any time.
+   */
+  ssoSetupWindowMinutes: number;
 }
 
 /** The shipped values of `AuthSettings`. */
@@ -77,6 +84,8 @@ export const AUTH_DEFAULTS: Readonly<AuthSettings> = Object.freeze({
   // heautou's default, and the one the OIDC spec names as the default.
   oidcClientAuth: 'client_secret_basic',
   oidcPairingTimeoutMs: 10_000,
+  oidcMaxProviders: 5,
+  ssoSetupWindowMinutes: 15,
 });
 
 /** What an upload may be and how its row is filled in. */

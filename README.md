@@ -209,9 +209,9 @@ domain.
 | `SECURE_LOCAL_NET` | `false` | `true` on a network with nothing hostile on it: an address alone signs you in, no link to fetch. |
 | `AUTH_MAGIC_LINK` | `true` | Deprecated. The older spelling of the same switch, still read: `false` means what `SECURE_LOCAL_NET=true` means. |
 | `EXPOSE_MAGIC_LINK` | dev only | Return the magic link in the API response so the login page can show it. |
-| `OIDC_ISSUER` | — | Turns on sign-in through an OpenID Connect provider, with `OIDC_CLIENT_ID`. The issuer URL; for heautou it ends in `/oidc`. |
+| `OIDC_ISSUER` | — | Adds sign-in through an OpenID Connect provider, with `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. The issuer URL; for heautou it ends in `/oidc`. Register `<APP_URL>/api/auth/sso/callback/oidc` as its redirect URI. |
 | `OIDC_CLIENT_ID` | — | The client ID registered with the provider. |
-| `OIDC_CLIENT_SECRET` | — | The client's secret. Leave it unset for a public client. |
+| `OIDC_CLIENT_SECRET` | — | The client's secret. Required with `OIDC_ISSUER`: public clients are not supported. |
 | `OIDC_CLIENT_AUTH` | `client_secret_basic` | How the secret is sent: `client_secret_basic` (heautou's default) or `client_secret_post`. |
 | `OIDC_NAME` | `SSO` | The provider's name on the login button ("Sign in with …"). |
 | `SESSION_STORE` | `memory` | Where sessions are kept. `memory` signs everyone out when the server restarts; `database` keeps them, and is what more than one replica needs. |
@@ -327,8 +327,9 @@ removed. In compose:
 
 ### Signing in with an OIDC provider
 
-Engrafo can sign people in through any OpenID Connect provider, next to magic
-links.
+Engrafo can sign people in through OpenID Connect providers, next to magic
+links: one set in the environment, and up to five more paired from the app, a
+button each on the login page.
 
 **Pairing (the easy way).** With a provider that supports Dynamic Client
 Registration, such as heautou:
@@ -340,24 +341,51 @@ Registration, such as heautou:
    which only the admin sees. The first account ever created is the admin.
 3. The login page shows "Sign in with heautou" straight away, with no restart.
 
-Disconnecting in Settings removes the button and deletes Engrafo's client at the
-provider. Accounts stay, and can still sign in with an emailed link.
+Unpairing one in Settings removes its button and deletes Engrafo's client at the
+provider. Accounts stay, and can still sign in with an emailed link or another
+provider.
 
-**From the environment.** For a provider without registration, or to pin the
-provider so it cannot be changed from the app:
+**The login page's setup tab is open for 15 minutes after the server starts,**
+and only while the instance has no accounts, so a stranger who finds an
+unclaimed instance later can't point its sign-in at a provider of their own.
+Once it has closed, the login page says so: restart the server to pair from
+there again, or sign in with the magic link from the server log and pair from
+**Settings → Sign-in**, where the admin can pair at any time.
 
-1. In heautou, add a client whose redirect URI is exactly
-   `<APP_URL>/api/auth/callback/oidc`. Its `allowedGroups` decide who may
-   sign in.
+**From the environment.** For a provider without registration, or to pin one
+that cannot be unpaired from the app:
+
+1. In heautou, add a **confidential** client (one with a secret) whose redirect
+   URI is exactly `<APP_URL>/api/auth/sso/callback/oidc`. Its `allowedGroups`
+   decide who may sign in.
 2. Set `OIDC_ISSUER=https://<heautou>/oidc`, `OIDC_CLIENT_ID`,
    `OIDC_CLIENT_SECRET` and, for the button, `OIDC_NAME=heautou`.
 3. Restart. The login page shows "Sign in with heautou", and the server logs
-   the redirect URI it expects.
+   the exact redirect URI to register (`[sso] … register this redirect URI at
+   the provider: …`).
 
-Someone signing in this way gets the account with the email address the
-provider vouches for, or a new one if there is none. Setting only one of
-`OIDC_ISSUER` and `OIDC_CLIENT_ID` stops the server at boot. `OIDC_ISSUER` wins
-over a pairing, and Settings then shows the provider read-only.
+Setting only one of `OIDC_ISSUER` and `OIDC_CLIENT_ID`, or `OIDC_ISSUER` without
+`OIDC_CLIENT_SECRET`, stops the server at boot: public clients are not
+supported. Providers can be paired beside the environment's one; Settings lists
+it, read-only, with its redirect URI.
+
+> **Upgrading from a release before the move to `@better-auth/sso`:** the
+> environment's provider's redirect URI changed from
+> `<APP_URL>/api/auth/callback/oidc` to `<APP_URL>/api/auth/sso/callback/oidc`.
+> Register the new one at your provider, or sign-in fails with a redirect URI
+> mismatch. A provider paired from the app is moved over by itself at the first
+> boot (its client is updated at the provider); one that refuses has to be
+> paired again, and the log says so.
+
+Every provider can sign in as any address it vouches for, so add only providers
+you trust. Someone signing in this way gets the account with that address, or a
+new one, named from the provider's `name`, else its `preferred_username`, else
+the part of the address before the `@`.
+
+The provider's id token is checked whenever it sends one. A provider that sends
+none is still accepted: the account is read from its userinfo endpoint, over
+the back channel, with Engrafo's client credentials. `@better-auth/sso` has no
+option to refuse that.
 
 ## Backups
 

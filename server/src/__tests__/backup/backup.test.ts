@@ -11,7 +11,6 @@ import {
 } from '@cubicecho/engrafo-db/schema';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { fixedAuthHost } from '../../auth/auth-host.ts';
 import { createRateLimiter } from '../../auth/rate-limit.ts';
 import { planExport, streamExport } from '../../backup/export.ts';
 import { importArchive } from '../../backup/import.ts';
@@ -269,7 +268,7 @@ describe('backups', () => {
         backups = createBackups();
         const app = createApp({
           db,
-          authHost: fixedAuthHost(createTestAuth(db).auth),
+          auth: createTestAuth(db).auth,
           limiter: createRateLimiter(),
           storage,
           events,

@@ -40,11 +40,12 @@
 # Or sign in through an OpenID Connect provider such as heautou. The easy way:
 # make a setup URL for Engrafo in heautou and paste it into the login page's
 # "Set up sign-in" tab before anyone has an account (or, later, Settings ->
-# Sign-in, as the first account created). No variables needed. To pin the
-# provider instead, register a client there whose redirect URI is
-# http://ENGRAFO_HOST:3004/api/auth/callback/oidc, then set OIDC_ISSUER,
-# OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and, for the button, OIDC_NAME. The login
-# page then shows "Sign in with <OIDC_NAME>".
+# Sign-in, as the first account created). No variables needed. To pin a
+# provider instead, register a confidential client there whose redirect URI is
+# http://ENGRAFO_HOST:3004/api/auth/sso/callback/oidc, then set OIDC_ISSUER,
+# OIDC_CLIENT_ID, OIDC_CLIENT_SECRET (required) and, for the button, OIDC_NAME.
+# The login page then shows "Sign in with <OIDC_NAME>". Upgrading from a
+# release that used /api/auth/callback/oidc: register the new URI.
 #
 # A watched folder (optional): Engrafo can file whatever a scanner saves to a
 # network share, then delete it from the share, as Paperless's consume folder
