@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { closeDatabase, db } from '@cubicecho/engrafo-db';
 import { waitForDatabase } from '@cubicecho/engrafo-db/wait';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
-import { createAuthHost } from './auth/auth-host.ts';
+import { hasUsers } from './auth/admin.ts';
+import { createAuth } from './auth/better-auth.ts';
 import { createRateLimiter } from './auth/rate-limit.ts';
 import {
   appUrl,
@@ -17,6 +18,7 @@ import {
   modelsDir,
   ocrEnabled,
   ocrLanguages,
+  oidcConfig,
   oidcRedirectUri,
   pipelineConcurrency,
   port,
@@ -38,6 +40,7 @@ import { STEPS } from './pipeline/step-list.ts';
 import { detectOcr } from './pipeline/steps/ocr.ts';
 import { detectThumbnailTools } from './pipeline/thumbnail.ts';
 import { createLocalEmbedder } from './search/embedder.ts';
+import { movePairing, PairingMove } from './sso/migrate.ts';
 import { checkBuckets } from './storage/check.ts';
 import { S3_PROVIDER_PRESETS } from './storage/providers.ts';
 import { createS3Storage } from './storage/s3.ts';
@@ -51,6 +54,8 @@ const DEFAULT_POSTGRES_PORT = '5432';
 /** Every interface. The container's port mapping decides who can reach it. */
 const LISTEN_HOST = '0.0.0.0';
 
+// Captured first, before the database is waited for: the setup window (auth/admin.ts) runs from here.
+const startedAt = new Date();
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = port();
 const staticDir = join(__dirname, '../../app/dist');
@@ -144,11 +149,31 @@ const trashPurger = createTrashPurger({ db, storage, config: trashConfig() });
 // Always on: rescores a user's suggested merges once their documents stop finishing for a while.
 const mergeSuggester = createMergeSuggester({ db, storage, events });
 
-// After migrate: the provider may be a pairing, which lives in the database.
-const authHost = await createAuthHost(db);
+// After migrate, and before the auth instance: a pairing kept the old way moves to the
+// providers table, so the pairing plugin trusts it from the first request.
+const pairing = await movePairing(db);
+if (pairing.move === PairingMove.Moved) {
+  console.log(`[sso] moved the paired OIDC provider to the providers table as "${pairing.providerId}"`);
+} else if (pairing.move === PairingMove.Dropped) {
+  console.warn(
+    `[sso] the paired OIDC provider could not be moved, so it is unpaired: ${pairing.reason} Pair it again.`,
+  );
+} else if (pairing.move === PairingMove.Deferred) {
+  console.warn(
+    `[sso] the paired OIDC provider could not be moved yet (${pairing.reason}); trying again at the next start.`,
+  );
+}
+// The environment's provider is passed here and nowhere else: the plugin keeps its row in step with it.
+const pinned = oidcConfig();
+const auth = createAuth(db, { pinned, startedAt });
+// Building the instance reads nothing. The pairing plugin writes the environment's provider and reads the
+// providers table at its first request, so this one does it now: a bad table, or a clashing `oidc` row,
+// stops the boot here rather than surfacing on the first sign-in.
+await auth.api.listOidcProviders({ headers: new Headers() });
+const isUnclaimed = (await hasUsers(db)) === false;
 const app = createApp({
   db,
-  authHost,
+  auth,
   limiter: createRateLimiter(),
   storage,
   events,
@@ -168,10 +193,16 @@ const server = app.listen(PORT, LISTEN_HOST, async () => {
   console.log(`[ocr] ${ocrAvailable ? `on (${ocrLanguages()})` : 'off'}`);
   // Not awaited: an endpoint that does not answer would otherwise hold up the backlog below.
   void reportBuckets();
-  const oidc = authHost.oidc();
-  if (oidc !== null) {
-    // The redirect URI is the one thing the operator has to copy into the provider, exactly.
-    console.log(`[auth] sign-in with ${oidc.name} (${oidc.issuer}); redirect URI ${oidcRedirectUri()}`);
+  if (pinned !== null) {
+    // The redirect URI is the one thing the operator has to copy into the provider, exactly. It moved with
+    // the switch to @better-auth/sso, from /api/auth/callback/oidc, so a provider set up before refuses it.
+    console.log(
+      `[sso] sign-in with ${pinned.name} (${pinned.issuer}); register this redirect URI at the provider: ${oidcRedirectUri()}`,
+    );
+  }
+  if (isUnclaimed) {
+    const endsAt = auth.setupWindow.endsAt.toISOString();
+    console.log(`[sso] the instance has no accounts: a provider can be paired from the login page until ${endsAt}`);
   }
   if (!magicLinkRequired()) {
     // Name the variable that did it: on an instance with both set, "turn it

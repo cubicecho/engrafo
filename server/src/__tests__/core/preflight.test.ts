@@ -74,8 +74,14 @@ describe('preflight', () => {
   });
 
   it('passes a complete OIDC provider', () => {
-    const oidc = { OIDC_ISSUER: 'https://id.example.com/oidc', OIDC_CLIENT_ID: 'engrafo' };
+    const oidc = { OIDC_ISSUER: 'https://id.example.com/oidc', OIDC_CLIENT_ID: 'engrafo', OIDC_CLIENT_SECRET: 's' };
     expect(runPreflight({ ...oidc, OIDC_CLIENT_AUTH: 'client_secret_post' })).toEqual({ status: 0, stderr: '' });
+  });
+
+  it('refuses a provider with no client secret, which OIDC sign-in cannot use', () => {
+    const { status, stderr } = runPreflight({ OIDC_ISSUER: 'https://id.example.com/oidc', OIDC_CLIENT_ID: 'engrafo' });
+    expect(status).toBe(1);
+    expect(stderr).toContain('OIDC_CLIENT_SECRET is required with OIDC_ISSUER');
   });
 
   it.each([

@@ -65,6 +65,8 @@ engrafo/
 │       │   ├── app.ts       # createApp(deps) — the whole app, with nothing listening
 │       │   ├── health.ts    # What /healthz answers
 │       │   ├── shutdown.ts  # stopOnSignals: drain, then close what was opened
+│       │   ├── sso.ts       # The two OIDC browser legs, handed to the pairing plugin's routes
+│       │   ├── forwarded.ts # forwardedHeaders: the caller's headers, at the origin Express resolved
 │       │   └── static.ts    # Serves the SPA and its fallback
 │       ├── graphql/         # The served schema and the rules every operation obeys
 │       │   ├── handler.ts   # The Yoga handler and its context
@@ -72,9 +74,9 @@ engrafo/
 │       │   ├── schema.ts    # The schema bound to the real db
 │       │   ├── tenancy.ts   # Row scope + server-owned columns, as buildSchema config
 │       │   └── write-schema.ts # Prints the SDL for codegen
-│       ├── auth/            # Who the caller is and how they sign in: better-auth, auth-host, admin, session-store, rate-limit, resolvers
+│       ├── auth/            # Who the caller is and how they sign in: better-auth, admin (and the setup window), session-store, rate-limit, resolvers
 │       ├── vision/          # The vision model: settings (the row, loadVisionConfig), models (listing an endpoint), ask (a text-only question), resolvers
-│       ├── sso/             # Pairing with an OIDC provider from a setup URL: settings, pairing (RFC 7591/7592), resolvers
+│       ├── sso/             # OIDC providers over the pairing plugin: resolvers (ssoSetup, pairSso, unpairSso), migrate (the boot move from oidc_settings)
 │       ├── documents/       # create.ts (insertPendingDocument, completePendingDocument), resolvers.ts — the document fields CRUD cannot express; duplicates.ts — documentDuplicates
 │       ├── folders/         # names.ts (the name rule and its lock), resolvers.ts (folder writes, setFolderMcp)
 │       ├── api-keys/        # resolvers.ts: list, make and revoke the caller's API keys
@@ -110,7 +112,7 @@ engrafo/
 ├── db/
 │   ├── drizzle/             # Generated migrations (committed)
 │   └── src/
-│       ├── models/          # users, documents, folders, processing-steps, document-chunks, saved-searches, merge-suggestions, auth (better-auth's tables)
+│       ├── models/          # users, documents, folders, processing-steps, document-chunks, saved-searches, merge-suggestions, sso-providers (@better-auth/sso's), oidc-settings (read only by the boot move), auth (better-auth's tables)
 │       ├── schema.ts        # Every model, for Drizzle and for `@cubicecho/engrafo-db/schema`
 │       ├── relations.ts     # defineRelations config (drives the GraphQL schema)
 │       ├── defaults.ts      # DATABASE_DEFAULTS
@@ -1020,41 +1022,83 @@ and `verifications` tables are excluded from the GraphQL schema in
 `graphql/build-schema.ts`. Passwords are off: with no mail provider there is no
 way to prove an address before a password is set on it.
 
-**OIDC sign-in ends in a one-time token, not a cookie.** With `OIDC_ISSUER` and
-`OIDC_CLIENT_ID` set, `genericOAuth` is added and `http/sso.ts` mounts
-`/sso/oidc` (sends the browser to the provider) and `/api/auth/callback/oidc`
-(better-auth's callback, at its default path — that is the redirect URI to
-register). The callback drops the session cookie better-auth would set, mints a
-one-time token for the session, and redirects to `/auth/sso?token=…`; the app
-swaps it for a bearer session with `verifyOneTimeToken`. Both routes are mounted
-before the static handler, or the SPA fallback answers them. A failure lands on
-`/login?error=<code>`, which the login page reads. `authConfig.sso` is what tells
-the login page to show the button.
+**OIDC providers are `@better-auth/sso` rows, kept by
+`@cubicecho/better-auth-oidc-pairing`** (`oidcPairingPlugins` in
+`auth/better-auth.ts`). There are two kinds, listed together: the one the
+environment names (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`,
+`OIDC_CLIENT_AUTH`, `OIDC_NAME`), kept as the `oidc` row and shown as `ENV`, and
+up to `AUTH_DEFAULTS.oidcMaxProviders` paired from a setup URL
+(`<issuer>#setup=<token>&name=<name>`) and shown as `PAIRED`. The plugin
+registers Engrafo by Dynamic Client Registration (RFC 7591), deletes the client
+at the provider on unpair (RFC 7592) and forgets the row even when the provider
+is unreachable. The setup token is never logged or stored. Rules that are easy
+to break:
 
-**The provider can also be paired from the app, and then the auth instance
-changes while the server runs.** An admin pastes a setup URL
-(`<issuer>#setup=<token>&name=<name>`); `sso/pairing.ts` checks the issuer's
-discovery document names itself, registers Engrafo at its
-`registration_endpoint` with the token (RFC 7591), and keeps the client in the
-`oidc_settings` row. Unpairing deletes the client at the provider (RFC 7592) and
-forgets the row even when the provider cannot be reached. The token is never
-logged or stored. `OIDC_ISSUER` in the environment wins over a pairing
-(`effectiveOidc` in `sso/settings.ts`), and then `pairSso` answers `FORBIDDEN`.
-
-better-auth fixes its plugins when it is created, so a pairing means a new
-instance: `AuthHost` (`auth/auth-host.ts`) holds the current one and `rebuild()`
-replaces it. **Never hold an `Auth` from boot** — the GraphQL context takes
-`authHost.current()` per request, and the SSO routes are always mounted and ask
-the host each time, redirecting to `/login?error=sso_off` while there is no
-provider. `oidc_settings` holds client secrets, so it is in `SERVER_TABLES` and
-excluded from the GraphQL schema next to better-auth's tables.
+- **The instance is built once, at boot, and never rebuilt.** A pairing is a row
+  the plugin reads per sign-in. There is no `AuthHost`: everything takes the one
+  `Auth`. `index.ts` calls `auth.api.listOidcProviders` once after building it,
+  because building reads nothing: a bad table or a clashing `oidc` row stops the
+  boot rather than the first sign-in.
+- **`pinned` (the environment's provider) is passed only by `index.ts`.** Left
+  out, the plugin leaves the `oidc` row alone; `null` deletes it. So any other
+  instance (a test's, a script's, anything built only to describe the schema)
+  leaves `pinned` out, or it would delete the real one's row. In tests, every
+  instance on one database agrees on it (`createTestAuth(db, { pinned })`).
+- **The redirect URI is `<APP_URL>/api/auth/sso/callback/<providerId>`**
+  (`oidcRedirectUri()` for the environment's). It was `/api/auth/callback/oidc`
+  under genericOAuth, and no alias can keep it: sso sends the new one as
+  `redirect_uri`. `index.ts` logs the URI to register (`[sso]`) when
+  `OIDC_ISSUER` is set.
+- **A client secret is required.** `@better-auth/sso` has no public-client auth,
+  so preflight refuses `OIDC_ISSUER` without `OIDC_CLIENT_SECRET`.
+- **A sign-in starts at `/api/auth/oidc-pairing/sign-in/<id>`** and comes back
+  to the callback above (`http/sso.ts` hands both to `auth.handler` at the
+  address the browser used, mounted before the static handler). It ends on
+  `/auth/sso?token=…` with a one-time token, never a session cookie; the app
+  spends it with `verifyOneTimeToken` (the plugin's `verifyOidcSignIn`). A
+  failure lands on `/login?error=<code>`, with better-auth's
+  `error_description` when it has one.
+- **Anything that builds a URL gets `forwardedHeaders(ctx.origin, …)`**
+  (`http/forwarded.ts`): pairing, which registers the redirect URI, and the two
+  browser legs. Yoga's headers are not the global `Headers` class, so nothing
+  checks `instanceof Headers`.
+- **Who may pair is `mayChangeSignIn` (`auth/admin.ts`)**, which the plugin asks
+  with the session it reads from the request's headers: the admin at any time,
+  or anyone while there are no accounts, but only inside the setup window
+  (`AUTH_DEFAULTS.ssoSetupWindowMinutes` from `startedAt`, captured first in
+  `index.ts`). Past it, the login page says to restart or to sign in by link and
+  pair from Settings. Tests send a real session (`createSessionToken`), not only
+  a `userId`.
+- **The plugin's refusals are mapped in `pairingError`** (`sso/resolvers.ts`),
+  with its code as `extensions.reason`: `NOT_ALLOWED_TO_PAIR` and
+  `SET_BY_ENVIRONMENT` are FORBIDDEN (`SETUP_WINDOW_CLOSED` when there are no
+  accounts), `ALREADY_PAIRED` and `TOO_MANY_PROVIDERS` CONFLICT,
+  `NO_SUCH_PROVIDER` NOT_FOUND, `RATE_LIMITED` TOO_MANY_REQUESTS, the rest
+  BAD_USER_INPUT.
+- **Names**: the plugin names a new OIDC account `name`, else
+  `preferred_username`, else the address's local part. Nothing in Engrafo's
+  `user.create` hooks fills a name in first; one that did would have to leave a
+  blank name alone on `/sso/` paths.
+- **An address a provider vouches for signs in to the account that has it**
+  (the plugin sets `requireLocalEmailVerified: false`), so every provider can
+  sign in as anyone it vouches for, which is why pairing is the admin's.
+- **`oidc_settings` is read only by the boot move** (`sso/migrate.ts`): a
+  pairing kept the old way moves its client to the new callback at the provider
+  (RFC 7592, on the origin it was paired on) and becomes a provider row, beside
+  the environment's if there is one (`providerIdFor` never hands out `oidc`). A
+  provider that refuses leaves the instance to pair again; one that can't be
+  reached keeps the row for the next start. The table is dropped in a later
+  release.
+- `sso_providers` and `oidc_settings` hold client secrets, so both are in
+  `SERVER_TABLES`, out of the GraphQL schema, and in the tenancy test's
+  exclusions. The drizzle adapter maps `ssoProvider` onto `sso_providers`.
 
 **The first account is the admin.** `users.is_admin` is set by better-auth's
 `user.create.after` hook through `claimFirstAdmin`, which only succeeds while no
 admin exists; the migration made the oldest existing account the admin. The admin
-pairs and disconnects in Settings. While there are no accounts at all, anyone may
-pair from the login page's "Set up sign-in" tab, so whoever installs Engrafo can
-set sign-in up before there is an admin to ask.
+pairs and unpairs in Settings → Sign-in. While there are no accounts at all, anyone
+may pair from the login page's "Set up sign-in" tab, within the setup window, so
+whoever installs Engrafo can set sign-in up before there is an admin to ask.
 
 **The app is built in one place and booted in another.** `createApp(deps)` in
 `http/app.ts` returns the Express app with everything it needs handed to it and
@@ -1080,7 +1124,7 @@ the environment and falls back to them. Only config, preflight and the db
 package read `process.env`. Errors the API answers with come from
 `core/errors.ts`, and tests compare against `ErrorCode`, not a string.
 
-**Every log line says where it came from.** `[server]`, `[db]`, `[storage]`, `[auth]`, `[trash]`,
+**Every log line says where it came from.** `[server]`, `[db]`, `[storage]`, `[auth]`, `[sso]`, `[trash]`,
 `[pipeline]`, `[ocr]`, `[vision]`, `[watch]`, `[backup]`, `[merge-suggestions]`, `[preflight]`. No emoji.
 
 **`UNAUTHENTICATED` means the session expired.** The client drops its token on it

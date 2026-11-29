@@ -360,13 +360,7 @@ const ADMIN = {
 const ADMIN_SETTINGS = {
   me: () => ADMIN,
   latestImport: () => null,
-  ssoSetup: () => ({
-    source: 'NONE',
-    issuer: null,
-    name: null,
-    canPair: true,
-    redirectUri: 'http://nas.local:3004/api/auth/callback/oidc',
-  }),
+  ssoSetup: () => ({ providers: [], canPair: true, maxProviders: 5, setupWindowEndsAt: null }),
   visionModels: () => [{ id: 'qwen2.5vl:7b', contextLength: null }],
 };
 

@@ -32,13 +32,7 @@ const RESOLVERS = {
       createdAt: '2026-01-14T09:30:00.000Z',
       isAdmin: false,
     }),
-    ssoSetup: () => ({
-      source: 'NONE',
-      issuer: null,
-      name: null,
-      canPair: true,
-      redirectUri: 'http://localhost:3004/sso/oidc/callback',
-    }),
+    ssoSetup: () => ({ providers: [], canPair: true, maxProviders: 5, setupWindowEndsAt: null }),
     serverConfig: () => ({
       version: '1.4.2',
       maxUploadBytes: MAX_UPLOAD_BYTES,

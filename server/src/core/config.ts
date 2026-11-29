@@ -2,6 +2,7 @@
 // environment.
 
 import { createRequire } from 'node:module';
+import type { PinnedProvider } from '@cubicecho/better-auth-oidc-pairing';
 import { DATABASE_DEFAULTS } from '@cubicecho/engrafo-db/defaults';
 import {
   DEFAULT_S3_PROVIDER,
@@ -223,31 +224,30 @@ export function magicLinkExposed(): boolean {
   return isProduction() === false || envSwitch(process.env.EXPOSE_MAGIC_LINK, AUTH_DEFAULTS.exposeMagicLink);
 }
 
-/** The id the OIDC provider is registered under in better-auth, and so the last part of its callback path. */
+/**
+ * The id the environment's OIDC provider is kept under by the pairing plugin, and so the last part of
+ * its sign-in and callback paths.
+ */
 export const OIDC_PROVIDER_ID = 'oidc';
 /** The `OIDC_CLIENT_AUTH` values a provider can expect. */
 export const OIDC_CLIENT_AUTH_METHODS = ['client_secret_basic', 'client_secret_post'] as const;
-
-/** An OpenID Connect provider to sign in with: heautou, Keycloak, Authentik, … */
-export interface OidcConfig {
-  /** The issuer URL, no trailing slash. Its discovery document is `/.well-known/openid-configuration` under it. */
-  issuer: string;
-  clientId: string;
-  /** Unset for a public client, which proves itself with PKCE alone. */
-  clientSecret: string | undefined;
-  /** How a confidential client sends its secret. The provider must expect the same. */
-  clientAuth: AuthSettings['oidcClientAuth'];
-  /** What the login page's button calls the provider. */
-  name: string;
-}
+/** Where `@better-auth/sso` serves a provider's callback: `${OIDC_CALLBACK_PATH}/<providerId>`. */
+export const OIDC_CALLBACK_PATH = '/api/auth/sso/callback';
 
 /**
- * Reads the OIDC provider to sign in with.
+ * The OpenID Connect provider the environment names (heautou, Keycloak, Authentik, …), in the shape the
+ * pairing plugin's `pinned` option takes.
+ */
+export type OidcConfig = PinnedProvider;
+
+/**
+ * Reads the OIDC provider the environment names.
  *
  * @returns The provider when `OIDC_ISSUER` and `OIDC_CLIENT_ID` are both set, otherwise null.
  *
  * @remarks
- * preflight.ts refuses one without the other, and a value of `OIDC_CLIENT_AUTH` it does not know.
+ * preflight.ts refuses one without the other, one without `OIDC_CLIENT_SECRET` (`@better-auth/sso` has no
+ * public clients), and a value of `OIDC_CLIENT_AUTH` it does not know.
  */
 export function oidcConfig(): OidcConfig | null {
   const issuer = process.env.OIDC_ISSUER?.trim();
@@ -259,20 +259,20 @@ export function oidcConfig(): OidcConfig | null {
   return {
     issuer: issuer.replace(/\/+$/, ''),
     clientId,
-    clientSecret: process.env.OIDC_CLIENT_SECRET?.trim() || undefined,
+    clientSecret: process.env.OIDC_CLIENT_SECRET?.trim() ?? '',
     clientAuth: clientAuth === 'client_secret_post' ? clientAuth : AUTH_DEFAULTS.oidcClientAuth,
     name: process.env.OIDC_NAME?.trim() || AUTH_DEFAULTS.oidcName,
   };
 }
 
 /**
- * Names the address to register with the OIDC provider as this client's redirect URI.
+ * Names the address to register with the environment's OIDC provider as this client's redirect URI.
  *
  * @param [origin] - Where the instance is reached. A request passes the origin it came in on.
- * @returns better-auth's callback for the provider, under that origin.
+ * @returns `@better-auth/sso`'s callback for the provider, under that origin.
  */
 export function oidcRedirectUri(origin: string = appUrl()): string {
-  return `${origin}/api/auth/callback/${OIDC_PROVIDER_ID}`;
+  return `${origin}${OIDC_CALLBACK_PATH}/${OIDC_PROVIDER_ID}`;
 }
 
 /**
