@@ -15,6 +15,7 @@
     "@better-auth/api-key": "^1.7.28",
     "@better-auth/sso": "^1.7.28",
     "@cubicecho/agent-core": "^4.16.0",
+    "@cubicecho/better-auth-oidc-pairing": "^1.1.0",
     "@cubicecho/engrafo-db": "*",
     "@huggingface/transformers": "^4.3.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
