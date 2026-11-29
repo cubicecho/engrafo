@@ -133,7 +133,7 @@ describe('tenancy at runtime', () => {
     expect(error.code).toBe(ErrorCode.Unauthenticated);
   });
 
-  it.each(['sessions', 'accounts', 'verifications'])('keeps %s out of the schema', async (table) => {
+  it.each(['sessions', 'accounts', 'verifications', 'oidcSettings', 'ssoProviders'])('keeps %s out of the schema', async (table) => {
     const result = await createClient(db, alice).run(`{ ${table} { id } }`);
     expect(result.errors?.[0]?.message).toMatch(new RegExp(`Cannot query field "${table}"`));
   });
