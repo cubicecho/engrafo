@@ -1,3 +1,20 @@
+# [5.0.0](https://github.com/cubicecho/engrafo/compare/v4.29.0...v5.0.0) (2026-11-29)
+
+* feat!: sign in through OIDC providers kept by the pairing plugin ([1ef7b69](https://github.com/cubicecho/engrafo/commit/1ef7b69f5d623ed2cb65170c432dbe5d262b17b9))
+
+### Features
+
+* **db:** an sso_providers table for OIDC providers ([be199a9](https://github.com/cubicecho/engrafo/commit/be199a95e61d96605962964d6ae3566c9f44e090))
+
+### BREAKING CHANGES
+
+* the redirect URI of the provider set by OIDC_ISSUER
+  moves from <APP_URL>/api/auth/callback/oidc to
+  <APP_URL>/api/auth/sso/callback/oidc. Register the new one at the
+  provider; the server logs it at boot. OIDC_CLIENT_SECRET is now required
+  with OIDC_ISSUER, because @better-auth/sso has no public clients, and
+  the server refuses to start without it.
+
 # [4.29.0](https://github.com/cubicecho/engrafo/compare/v4.28.2...v4.29.0) (2026-11-28)
 
 ### Features
