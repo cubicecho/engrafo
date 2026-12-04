@@ -7,7 +7,7 @@ import { type Backups, createBackups } from '../backup/state.ts';
 import { trustProxy } from '../core/config.ts';
 import { HttpStatus } from '../core/wire.ts';
 import { createGraphQLHandler } from '../graphql/handler.ts';
-import { mountMcp } from '../mcp/endpoint.ts';
+import { createMcpEndpoint, type McpEndpoint, mountMcp } from '../mcp/endpoint.ts';
 import type { MergeSuggester } from '../merge-suggestions/suggester.ts';
 import type { PipelineEvents } from '../pipeline/events.ts';
 import type { Embedder } from '../search/embedder.ts';
@@ -37,6 +37,8 @@ export interface AppDeps {
   mergeSuggester: Pick<MergeSuggester, 'rescoreNow'>;
   /** Export links and import runs. Left out, the app keeps its own; a test passes one to reach in. */
   backups?: Backups;
+  /** The `/mcp` door. Left out, the app builds its own; the server passes one so it can close it on shutdown. */
+  mcp?: McpEndpoint;
   /** The built web client. Left out, the app serves the API alone. */
   staticDir?: string;
 }
@@ -47,7 +49,7 @@ export interface AppDeps {
  * @param deps - The database, auth, storage and the rest of what requests are answered from.
  * @returns The app, which the caller listens on. Nothing is opened or scheduled here.
  */
-export function createApp({ staticDir, backups = createBackups(), ...deps }: AppDeps): Express {
+export function createApp({ staticDir, backups = createBackups(), mcp, ...deps }: AppDeps): Express {
   const graphqlDeps = { ...deps, backups };
   const app = express();
   // Which proxy hops may set X-Forwarded-For. `req.ip` feeds the sign-in throttle.
@@ -66,7 +68,7 @@ export function createApp({ staticDir, backups = createBackups(), ...deps }: App
   // Before the static handler too: its SPA fallback would answer both paths with the app.
   mountSso(app, graphqlDeps.auth);
   // Before the static handler as well, for the same reason.
-  mountMcp(app, graphqlDeps);
+  mountMcp(app, mcp ?? createMcpEndpoint(graphqlDeps));
   // And again: the export link is followed by the browser, not fetched by the app.
   mountExport(app, { db: graphqlDeps.db, storage: graphqlDeps.storage, links: backups.links });
   if (staticDir !== undefined) {
