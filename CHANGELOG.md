@@ -1,3 +1,9 @@
+# [5.1.0](https://github.com/cubicecho/engrafo/compare/v5.0.0...v5.1.0) (2026-12-05)
+
+### Features
+
+* **mcp:** serve /mcp through @cubicecho/mcp-host on both protocol eras ([ed9ecfa](https://github.com/cubicecho/engrafo/commit/ed9ecface78db0d3589175ba48e9e6ec91b347f8))
+
 # [5.0.0](https://github.com/cubicecho/engrafo/compare/v4.29.0...v5.0.0) (2026-11-29)
 
 * feat!: sign in through OIDC providers kept by the pairing plugin ([1ef7b69](https://github.com/cubicecho/engrafo/commit/1ef7b69f5d623ed2cb65170c432dbe5d262b17b9))
