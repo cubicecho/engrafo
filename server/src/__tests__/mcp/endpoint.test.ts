@@ -1,7 +1,6 @@
 import type { Server } from 'node:http';
 import { apikeys, documents, folders } from '@cubicecho/engrafo-db/schema';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { BOTH_ERAS } from '@cubicecho/mcp-host/testing';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Auth } from '../../auth/better-auth.ts';
@@ -22,7 +21,8 @@ import {
   type TestDb,
 } from '../helpers.ts';
 
-// The real app over a real socket, and the SDK's own client: what an agent actually does.
+// The real app over a real socket, and the SDK's own client pinned to each era: what an agent
+// actually does. A real port, not the door in-process, because the key check runs in the route.
 
 describe('/mcp', () => {
   let db: TestDb;
@@ -34,7 +34,7 @@ describe('/mcp', () => {
   let ownerKey: string;
   let otherKey: string;
   const embedder = createFakeEmbedder();
-  const clients: Client[] = [];
+  const clients: Array<{ close(): Promise<void> }> = [];
 
   async function folder(userId: string, name: string, parentId: string | null, mcpEnabled = false) {
     const [row] = await db.insert(folders).values({ userId, name, parentId, mcpEnabled }).returning();
@@ -62,20 +62,6 @@ describe('/mcp', () => {
       .returning();
     await indexDocument({ db, storage, embedder }, doc);
     return doc;
-  }
-
-  async function connect(headers: Record<string, string>): Promise<Client> {
-    const client = new Client({ name: 'test', version: '0.0.0' });
-    await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers } }));
-    clients.push(client);
-    return client;
-  }
-
-  /** Calls a tool and returns its text, failing the test on a tool error. */
-  async function call(client: Client, name: string, args: Record<string, unknown> = {}) {
-    const result = await client.callTool({ name, arguments: args });
-    const [first] = result.content as Array<{ type: string; text: string }>;
-    return { text: first?.text ?? '', isError: result.isError === true };
   }
 
   beforeAll(async () => {
@@ -146,91 +132,111 @@ describe('/mcp', () => {
     ])('a request with %s', async (_name, headers) => {
       expect(await status(headers)).toBe(HttpStatus.Unauthorized);
     });
+  });
 
-    it('a key once it is revoked', async () => {
+  describe.each(BOTH_ERAS)('%s era', (_era, connectTo) => {
+    async function connect(headers: Record<string, string>) {
+      const client = await connectTo({ fetch: (request) => fetch(request) }, { url: url.href, headers });
+      clients.push(client);
+      return client;
+    }
+
+    /** Calls a tool and returns its text, failing the test on a tool error. */
+    async function call(client: Awaited<ReturnType<typeof connect>>, name: string, args: Record<string, unknown> = {}) {
+      const result = await client.callTool({ name, arguments: args });
+      const [first] = result.content as Array<{ type: string; text: string }>;
+      return { text: first?.text ?? '', isError: result.isError === true };
+    }
+
+    it('stops answering a key once it is revoked', async () => {
       const made = await auth.api.createApiKey({ body: { userId: owner, name: 'gone', rateLimitEnabled: false } });
-      expect(await status({ 'x-api-key': made.key })).toBe(HttpStatus.Ok);
+      const client = await connect({ 'x-api-key': made.key });
+      expect((await client.listTools()).tools).toHaveLength(4);
       // What revokeApiKey does: the row is the key.
       await db.delete(apikeys).where(eq(apikeys.id, made.id));
-      expect(await status({ 'x-api-key': made.key })).toBe(HttpStatus.Unauthorized);
+      await expect(client.listTools()).rejects.toThrow();
     });
-  });
 
-  it('offers four read-only tools', async () => {
-    const client = await connect({ authorization: `Bearer ${ownerKey}` });
-    const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name).sort()).toEqual([
-      'engrafo_folders',
-      'engrafo_list',
-      'engrafo_read',
-      'engrafo_search',
-    ]);
-    expect(tools.every((tool) => tool.annotations?.readOnlyHint === true)).toBe(true);
-  });
+    it('offers four read-only tools', async () => {
+      const client = await connect({ authorization: `Bearer ${ownerKey}` });
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name).sort()).toEqual([
+        'engrafo_folders',
+        'engrafo_list',
+        'engrafo_read',
+        'engrafo_search',
+      ]);
+      expect(tools.every((tool) => tool.annotations?.readOnlyHint === true)).toBe(true);
+    });
 
-  it('lists the shared folders and those inside them, by their whole path', async () => {
-    const client = await connect({ 'x-api-key': ownerKey });
-    const { text } = await call(client, 'engrafo_folders');
-    expect(text.split('\n')).toEqual(['Taxes (1 document)', 'Taxes/2026 (1 document)', 'Work/Contracts (2 documents)']);
-  });
+    it('lists the shared folders and those inside them, by their whole path', async () => {
+      const client = await connect({ 'x-api-key': ownerKey });
+      const { text } = await call(client, 'engrafo_folders');
+      expect(text.split('\n')).toEqual([
+        'Taxes (1 document)',
+        'Taxes/2026 (1 document)',
+        'Work/Contracts (2 documents)',
+      ]);
+    });
 
-  it('searches only shared folders, and narrows to one', async () => {
-    const client = await connect({ authorization: `Bearer ${ownerKey}` });
-    const everywhere = await call(client, 'engrafo_search', { query: 'plumbing' });
-    expect(everywhere.text).toContain('Taxes/2026/Invoice');
-    expect(everywhere.text).toContain('Taxes/Receipt');
-    expect(everywhere.text).not.toMatch(/Diary|Loose|Someone/);
+    it('searches only shared folders, and narrows to one', async () => {
+      const client = await connect({ authorization: `Bearer ${ownerKey}` });
+      const everywhere = await call(client, 'engrafo_search', { query: 'plumbing' });
+      expect(everywhere.text).toContain('Taxes/2026/Invoice');
+      expect(everywhere.text).toContain('Taxes/Receipt');
+      expect(everywhere.text).not.toMatch(/Diary|Loose|Someone/);
 
-    const narrowed = await call(client, 'engrafo_search', { query: 'plumbing', folder: 'taxes/2026' });
-    expect(narrowed.text).toContain('Taxes/2026/Invoice');
-    expect(narrowed.text).not.toContain('Receipt');
-  });
+      const narrowed = await call(client, 'engrafo_search', { query: 'plumbing', folder: 'taxes/2026' });
+      expect(narrowed.text).toContain('Taxes/2026/Invoice');
+      expect(narrowed.text).not.toContain('Receipt');
+    });
 
-  it('lists documents with their status, and says a folder that is not shared is not there', async () => {
-    const client = await connect({ authorization: `Bearer ${ownerKey}` });
-    const { text } = await call(client, 'engrafo_list', { folder: 'Work' });
-    expect(text).toContain('No shared folder at that path');
+    it('lists documents with their status, and says a folder that is not shared is not there', async () => {
+      const client = await connect({ authorization: `Bearer ${ownerKey}` });
+      const { text } = await call(client, 'engrafo_list', { folder: 'Work' });
+      expect(text).toContain('No shared folder at that path');
 
-    const listed = await call(client, 'engrafo_list', { folder: 'Work/Contracts' });
-    expect(listed.text.split('\n')).toEqual([
-      expect.stringMatching(/^Work\/Contracts\/Lease — application\/pdf, 2 KB, added \d{4}-\d{2}-\d{2}, ready$/),
-      expect.stringMatching(/^Work\/Contracts\/Pending — .*processing$/),
-    ]);
-  });
+      const listed = await call(client, 'engrafo_list', { folder: 'Work/Contracts' });
+      expect(listed.text.split('\n')).toEqual([
+        expect.stringMatching(/^Work\/Contracts\/Lease — application\/pdf, 2 KB, added \d{4}-\d{2}-\d{2}, ready$/),
+        expect.stringMatching(/^Work\/Contracts\/Pending — .*processing$/),
+      ]);
+    });
 
-  it('reads a document by its path, ignoring case, in pages', async () => {
-    const client = await connect({ authorization: `Bearer ${ownerKey}` });
-    const first = await call(client, 'engrafo_read', { path: '/work/contracts/LEASE' });
-    expect(first.text).toMatch(/^Work\/Contracts\/Lease: characters 0-20000 of \d+\. Call again with offset 20000/);
-    const next = await call(client, 'engrafo_read', { path: 'Work/Contracts/Lease', offset: 40_000 });
-    expect(next.text).toMatch(/^Work\/Contracts\/Lease: characters 40000-\d+ of \d+\.\n/);
+    it('reads a document by its path, ignoring case, in pages', async () => {
+      const client = await connect({ authorization: `Bearer ${ownerKey}` });
+      const first = await call(client, 'engrafo_read', { path: '/work/contracts/LEASE' });
+      expect(first.text).toMatch(/^Work\/Contracts\/Lease: characters 0-20000 of \d+\. Call again with offset 20000/);
+      const next = await call(client, 'engrafo_read', { path: 'Work/Contracts/Lease', offset: 40_000 });
+      expect(next.text).toMatch(/^Work\/Contracts\/Lease: characters 40000-\d+ of \d+\.\n/);
 
-    const pending = await call(client, 'engrafo_read', { path: 'Work/Contracts/Pending' });
-    expect(pending.text).toBe('Work/Contracts/Pending has no text yet: it is processing.');
-  });
+      const pending = await call(client, 'engrafo_read', { path: 'Work/Contracts/Pending' });
+      expect(pending.text).toBe('Work/Contracts/Pending has no text yet: it is processing.');
+    });
 
-  it.each([
-    ['in a folder that is not shared', 'Private/Diary'],
-    ['at the top level', 'Loose'],
-    ['that does not exist', 'Taxes/Nothing'],
-  ])('answers the same for a document %s', async (_name, path) => {
-    const client = await connect({ authorization: `Bearer ${ownerKey}` });
-    const result = await call(client, 'engrafo_read', { path });
-    expect(result).toEqual({ isError: true, text: expect.stringContaining('No document at that path') });
-  });
+    it.each([
+      ['in a folder that is not shared', 'Private/Diary'],
+      ['at the top level', 'Loose'],
+      ['that does not exist', 'Taxes/Nothing'],
+    ])('answers the same for a document %s', async (_name, path) => {
+      const client = await connect({ authorization: `Bearer ${ownerKey}` });
+      const result = await call(client, 'engrafo_read', { path });
+      expect(result).toEqual({ isError: true, text: expect.stringContaining('No document at that path') });
+    });
 
-  it('shows each key only its owner’s archive', async () => {
-    const client = await connect({ authorization: `Bearer ${otherKey}` });
-    const { text } = await call(client, 'engrafo_search', { query: 'plumbing' });
-    expect(text).toContain('Taxes/Invoice');
-    expect(text).not.toMatch(/Receipt|2026/);
-  });
+    it('shows each key only its owner’s archive', async () => {
+      const client = await connect({ authorization: `Bearer ${otherKey}` });
+      const { text } = await call(client, 'engrafo_search', { query: 'plumbing' });
+      expect(text).toContain('Taxes/Invoice');
+      expect(text).not.toMatch(/Receipt|2026/);
+    });
 
-  it('sees a folder turned off on the very next call', async () => {
-    const client = await connect({ authorization: `Bearer ${ownerKey}` });
-    await db.update(folders).set({ mcpEnabled: false }).where(eq(folders.name, 'Contracts'));
-    const { text } = await call(client, 'engrafo_folders');
-    expect(text).not.toContain('Contracts');
-    await db.update(folders).set({ mcpEnabled: true }).where(eq(folders.name, 'Contracts'));
+    it('sees a folder turned off on the very next call', async () => {
+      const client = await connect({ authorization: `Bearer ${ownerKey}` });
+      await db.update(folders).set({ mcpEnabled: false }).where(eq(folders.name, 'Contracts'));
+      const { text } = await call(client, 'engrafo_folders');
+      expect(text).not.toContain('Contracts');
+      await db.update(folders).set({ mcpEnabled: true }).where(eq(folders.name, 'Contracts'));
+    });
   });
 });

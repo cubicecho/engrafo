@@ -31,6 +31,7 @@ import { SEARCH_DEFAULTS } from './core/defaults.ts';
 import { errorChainMessage, errorMessage } from './core/errors.ts';
 import { createApp } from './http/app.ts';
 import { stopOnSignals } from './http/shutdown.ts';
+import { createMcpEndpoint } from './mcp/endpoint.ts';
 import { detectMerge } from './merge/pdf.ts';
 import { createMergeSuggester } from './merge-suggestions/suggester.ts';
 import { createPipelineEvents } from './pipeline/events.ts';
@@ -171,6 +172,7 @@ const auth = createAuth(db, { pinned, startedAt });
 // stops the boot here rather than surfacing on the first sign-in.
 await auth.api.listOidcProviders({ headers: new Headers() });
 const isUnclaimed = (await hasUsers(db)) === false;
+const mcp = createMcpEndpoint({ db, auth, storage, embedder });
 const app = createApp({
   db,
   auth,
@@ -181,6 +183,7 @@ const app = createApp({
   mergeAvailable,
   embedder,
   mergeSuggester,
+  mcp,
   staticDir,
 });
 
@@ -257,5 +260,9 @@ stopOnSignals(server, {
     await Promise.all([watcher?.stop(), trashPurger.stop(), mergeSuggester.stop()]);
     pipeline.stop();
   },
-  after: closeDatabase,
+  // The MCP door's open exchanges end before the pool their tools read goes.
+  after: async () => {
+    await mcp.close();
+    await closeDatabase();
+  },
 });

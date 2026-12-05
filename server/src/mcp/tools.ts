@@ -1,10 +1,8 @@
 import { text } from 'node:stream/consumers';
 import type { DB } from '@cubicecho/engrafo-db';
 import { type Document, DocumentStatus } from '@cubicecho/engrafo-db/schema';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult, McpServer } from '@cubicecho/mcp-host';
 import { z } from 'zod';
-import { version } from '../core/config.ts';
 import { MCP_DEFAULTS, SEARCH_DEFAULTS } from '../core/defaults.ts';
 import { errorMessage } from '../core/errors.ts';
 import { BYTES_PER_KIBIBYTE } from '../core/wire.ts';
@@ -50,22 +48,19 @@ const onlyFolder = z
     'Only this folder and the folders inside it, by its path in engrafo_folders. Left out: every shared folder',
   );
 
+/** What the server tells the model about itself. */
+export const MCP_INSTRUCTIONS =
+  "Read the user's document archive: scanned and uploaded files (PDFs, images, office documents) with the text extracted from them, filed in folders. Only the folders the user chose to share are here. Call engrafo_search before answering a question the documents might cover, then engrafo_read to read a document before relying on it. A document is named by its path, `<folder path>/<title>`.";
+
 /**
- * Builds the MCP server for one request. Stateless: everything lives in Postgres and the buckets,
- * so a server per request costs only the tool list.
+ * Registers the four tools on one request's server. Stateless: everything lives in Postgres and
+ * the buckets, so registering per request costs only the tool list.
  *
+ * @param server - The instance mcp-host built for this request.
  * @param deps - The database, the buckets, the embedder and the caller.
- * @returns The server, with its tools registered.
  */
-export function createMcpServer(deps: McpDeps): McpServer {
+export function registerMcpTools(server: McpServer, deps: McpDeps): void {
   const { db, storage, embedder, userId } = deps;
-  const server = new McpServer(
-    { name: MCP_SERVER_NAME, version: version() },
-    {
-      instructions:
-        "Read the user's document archive: scanned and uploaded files (PDFs, images, office documents) with the text extracted from them, filed in folders. Only the folders the user chose to share are here. Call engrafo_search before answering a question the documents might cover, then engrafo_read to read a document before relying on it. A document is named by its path, `<folder path>/<title>`.",
-    },
-  );
 
   /** The folders a call covers: one shared folder and those inside it, or every shared folder. */
   const scopeOf = (access: McpAccess, folder: string | undefined): string[] => {
@@ -110,7 +105,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
       title: 'Search documents',
       description:
         'Hybrid (meaning + exact words) search over the text of the documents in shared folders, best match first. Each hit is a document path, the part of its text that matched, and a score whose order is all that means anything. Words can be quoted for a phrase, joined with `or`, or excluded with `-word`. Follow up with engrafo_read for the whole text.',
-      inputSchema: {
+      inputSchema: z.object({
         query: z
           .string()
           .trim()
@@ -119,7 +114,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
           .describe('What to look for, as a question or keywords'),
         folder: onlyFolder,
         top_k: z.number().int().min(1).max(SEARCH_DEFAULTS.maxResults).default(MCP_DEFAULTS.defaultSearchResults),
-      },
+      }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (args) =>
@@ -148,10 +143,10 @@ export function createMcpServer(deps: McpDeps): McpServer {
       title: 'List documents',
       description:
         'Browse the documents in shared folders rather than search them: one line each with its path, file type, size, when it was added, and its status. Only a `ready` document has all of its text; one still `processing` has none yet.',
-      inputSchema: {
+      inputSchema: z.object({
         folder: onlyFolder,
         limit: z.number().int().min(1).max(MCP_DEFAULTS.maxListDocuments).default(MCP_DEFAULTS.defaultListDocuments),
-      },
+      }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (args) =>
@@ -180,13 +175,13 @@ export function createMcpServer(deps: McpDeps): McpServer {
     {
       title: 'Read a document',
       description: `The text extracted from a document (its own text layer, or what OCR recognised), from offset onward, at most ${MCP_DEFAULTS.readMaxChars} characters a call. The first line says which characters these are of how many; when there are more, call again with the offset it gives.`,
-      inputSchema: {
+      inputSchema: z.object({
         path: z
           .string()
           .min(1)
           .describe('The document, as `<folder path>/<title>`, as engrafo_search and engrafo_list name it'),
         offset: z.number().int().min(0).default(0).describe('The first character to return'),
-      },
+      }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (args) =>
@@ -209,8 +204,6 @@ export function createMcpServer(deps: McpDeps): McpServer {
         return `${path}: characters ${start}-${end} of ${content.length}.${more}\n${content.slice(start, end)}`;
       }),
   );
-
-  return server;
 }
 
 /** "3 documents", "1 document". */
