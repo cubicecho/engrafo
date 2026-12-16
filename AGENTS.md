@@ -76,7 +76,7 @@ engrafo/
 │       │   └── write-schema.ts # Prints the SDL for codegen
 │       ├── auth/            # Who the caller is and how they sign in: better-auth, admin (and the setup window), session-store, rate-limit, resolvers
 │       ├── vision/          # The vision model: settings (the row, loadVisionConfig), models (listing an endpoint), ask (a text-only question), resolvers
-│       ├── sso/             # OIDC providers over the pairing plugin: resolvers (ssoSetup, pairSso, unpairSso), migrate (the boot move from oidc_settings)
+│       ├── sso/             # OIDC providers over the pairing plugin: resolvers (ssoSetup, pairSso, unpairSso)
 │       ├── documents/       # create.ts (insertPendingDocument, completePendingDocument), resolvers.ts — the document fields CRUD cannot express; duplicates.ts — documentDuplicates
 │       ├── folders/         # names.ts (the name rule and its lock), resolvers.ts (folder writes, setFolderMcp)
 │       ├── api-keys/        # resolvers.ts: list, make and revoke the caller's API keys
@@ -112,7 +112,7 @@ engrafo/
 ├── db/
 │   ├── drizzle/             # Generated migrations (committed)
 │   └── src/
-│       ├── models/          # users, documents, folders, processing-steps, document-chunks, saved-searches, merge-suggestions, sso-providers (@better-auth/sso's), oidc-settings (read only by the boot move), auth (better-auth's tables)
+│       ├── models/          # users, documents, folders, processing-steps, document-chunks, saved-searches, merge-suggestions, sso-providers (@better-auth/sso's), auth (better-auth's tables)
 │       ├── schema.ts        # Every model, for Drizzle and for `@cubicecho/engrafo-db/schema`
 │       ├── relations.ts     # defineRelations config (drives the GraphQL schema)
 │       ├── defaults.ts      # DATABASE_DEFAULTS
@@ -1082,14 +1082,11 @@ to break:
 - **An address a provider vouches for signs in to the account that has it**
   (the plugin sets `requireLocalEmailVerified: false`), so every provider can
   sign in as anyone it vouches for, which is why pairing is the admin's.
-- **`oidc_settings` is read only by the boot move** (`sso/migrate.ts`): a
-  pairing kept the old way moves its client to the new callback at the provider
-  (RFC 7592, on the origin it was paired on) and becomes a provider row, beside
-  the environment's if there is one (`providerIdFor` never hands out `oidc`). A
-  provider that refuses leaves the instance to pair again; one that can't be
-  reached keeps the row for the next start. The table is dropped in a later
-  release.
-- `sso_providers` and `oidc_settings` hold client secrets, so both are in
+- **There is no move from the old single pairing.** 5.0.0 moved the
+  `oidc_settings` row to `sso_providers` at boot; 6.0.0 dropped the table and
+  the move. An instance that skipped 5.0.0 pairs again. Don't add the move
+  back.
+- `sso_providers` holds client secrets, so it is in
   `SERVER_TABLES`, out of the GraphQL schema, and in the tenancy test's
   exclusions. The drizzle adapter maps `ssoProvider` onto `sso_providers`.
 

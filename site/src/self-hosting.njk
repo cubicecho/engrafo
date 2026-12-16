@@ -363,6 +363,13 @@ docker compose -f docker-compose.quickstart.yml up -d</code></pre>
       Without the new image, the <code>engrafo</code> container stops at boot and
       its log says so.
     </p>
+    <p>
+      <strong>From a release before 5.0.0, with a provider paired from the app:</strong>
+      start 5.0.0 once first, so it moves the pairing to the providers table, then
+      upgrade further. From 6.0.0 a pairing that was never moved is gone: sign in
+      with a magic link and pair the provider again in
+      <strong>Settings → Sign-in</strong>. A provider set in the environment is not affected.
+    </p>
   </div>
 </section>
 
