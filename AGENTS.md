@@ -15,6 +15,18 @@ folders, drawn as a tree in the sidebar, and a folder the user shares is
 readable by an MCP client at `/mcp`. There is no tagging, no correspondents, no mail
 ingestion. Those are what Paperless is for.
 
+## Project notes
+
+- [Vision](_agents/vision.md): what this is for, and what it won't do.
+- [Domain model](_agents/domain-model.md): concepts, actors, invariants, glossary.
+- [Map](_agents/map.md): where things are, and where it runs.
+- [Decisions](_agents/decisions/): why things are the way they are.
+- [Conventions](_agents/conventions.md): where this project differs from the shared
+  coding standards. These override them.
+- [Traps](_agents/traps.md): read before changing storage, OCR and the Docker image,
+  reads of `documents` or passages, boot, the test setup, or the app shell.
+- [Ledger](_agents/coding-standards-todos.md): open findings from the standards pass.
+
 ## Tech Stack
 
 | Layer    | Technology                                                    |
@@ -32,109 +44,9 @@ ingestion. Those are what Paperless is for.
 
 ## Project Structure
 
-```
-engrafo/
-├── app/                     # Frontend (Vite SPA, built to app/dist)
-│   ├── .storybook/          # main/preview + the Apollo and bucket mocking the stories run on
-│   ├── vitest.config.ts     # The `storybook` test project (real Chromium)
-│   └── src/
-│       ├── __generated__/   # Generated GraphQL types (do not edit, not committed)
-│       ├── components/
-│       │   ├── ui/          # cubeui primitives — vendored, not linted
-│       │   ├── *.tsx        # cubeui shells (PageLayout, CardLayout, SidebarLayout, LoadState, …)
-│       │   ├── layouts/     # app-layout: the sidebar shell (and the archive tree) around every signed-in page; require-auth: the gate in front of it
-│       │   └── domain/      # archive-tree, archive-sidebar, saved-searches, document-thumbnail, status-badge, upload-panel, merge-suggestion-card, merge-suggestion-alert, mcp-settings, vision-settings, backup-settings, the dialogs
-│       ├── routes/          # login, verify, documents (upload + search), document (detail), processing, merge-suggestions, trash, settings
-│       ├── lib/             # apollo, auth, upload, query, format, archive, trash, merge-suggestions, folder-tree, search-filters, saved-searches, thumbnails, tree (vendored), page, cn()
-│       └── main.tsx         # Providers + the router
-├── server/                  # GraphQL API and the pipeline (port 3004)
-│   ├── __generated__/       # Generated SDL (not committed)
-│   └── src/
-│       ├── index.ts         # Boot only: wait for Postgres, migrate, detect OCR, listen, stop on a signal
-│       ├── core/            # What every folder reads, about no one concept
-│       │   ├── preflight.ts # Boot guards — imported first, on purpose
-│       │   ├── config.ts    # Every env var, read at call time
-│       │   ├── defaults.ts  # <CONCEPT>_DEFAULTS — every tunable, named, with its unit
-│       │   ├── wire.ts      # Unit conversions and HttpStatus
-│       │   ├── errors.ts    # ErrorCode and the errors the API answers with; requireAuth
-│       │   ├── validation.ts # parseOrThrow: zod → BAD_USER_INPUT
-│       │   ├── limiter.ts   # createLimiter: a counting semaphore (the runner's OCR bound, the suggester's text reads)
-│       │   ├── context.ts   # The per-request GraphQL context
-│       │   └── preload-env.ts # Loads ../.env for codegen
-│       ├── http/            # The Express side
-│       │   ├── app.ts       # createApp(deps) — the whole app, with nothing listening
-│       │   ├── health.ts    # What /healthz answers
-│       │   ├── shutdown.ts  # stopOnSignals: drain, then close what was opened
-│       │   ├── sso.ts       # The two OIDC browser legs, handed to the pairing plugin's routes
-│       │   ├── forwarded.ts # forwardedHeaders: the caller's headers, at the origin Express resolved
-│       │   └── static.ts    # Serves the SPA and its fallback
-│       ├── graphql/         # The served schema and the rules every operation obeys
-│       │   ├── handler.ts   # The Yoga handler and its context
-│       │   ├── build-schema.ts # createSchema(db) — buildSchema + extensions
-│       │   ├── schema.ts    # The schema bound to the real db
-│       │   ├── tenancy.ts   # Row scope + server-owned columns, as buildSchema config
-│       │   └── write-schema.ts # Prints the SDL for codegen
-│       ├── auth/            # Who the caller is and how they sign in: better-auth, admin (and the setup window), session-store, rate-limit, resolvers
-│       ├── vision/          # The vision model: settings (the row, loadVisionConfig), models (listing an endpoint), ask (a text-only question), resolvers
-│       ├── sso/             # OIDC providers over the pairing plugin: resolvers (ssoSetup, pairSso, unpairSso), migrate (the boot move from oidc_settings)
-│       ├── documents/       # create.ts (insertPendingDocument, completePendingDocument), resolvers.ts — the document fields CRUD cannot express; duplicates.ts — documentDuplicates
-│       ├── folders/         # names.ts (the name rule and its lock), resolvers.ts (folder writes, setFolderMcp)
-│       ├── api-keys/        # resolvers.ts: list, make and revoke the caller's API keys
-│       ├── saved-searches/  # resolvers.ts: saveSearch, renameSavedSearch, deleteSavedSearch
-│       ├── merge/           # pdf (pikepdf + img2pdf through python3, detectMerge), merge (mergeDocuments), resolvers
-│       ├── merge-suggestions/ # features, score, group (the pure scorer), verdicts (combining the model's answers), prompt, candidates (loadCandidates), store (reconcile, rescoreUser, recordVerdict, markMerged, the shown reads, dismissSuggestion), ai-check (checkUser), suggester (the debounced job, rescoreNow), resolvers (mergeSuggestions, dismiss, rescore)
-│       ├── title-suggestion/ # prompt (the instruction, titlePrompt, sanitizeTitle), suggest (suggestDocumentTitle), resolvers
-│       ├── mcp/             # access (what a key may see), tools (engrafo_*), endpoint (/mcp)
-│       ├── backup/          # tar (stream writer + reader), manifest (metadata.json), export, import, state (links, runs), endpoint (/export), resolvers
-│       ├── metadata/        # document-date and receipt (the extractors), csv, schemas, resolvers (edits, export)
-│       ├── search/          # chunk, embedder, index-document, filters, search (hybrid + RRF), browse (filters, no search), resolvers
-│       ├── trash/           # trash (notTrashed, trash/restore/purge, deleteStoredFiles), resolvers (trash, restore, purge, empty), purger (the timer)
-│       ├── processing/      # queue (counts and rows per state, from the rows), resolvers (the `processing` query)
-│       ├── watch/           # The watched folder: files (listing, ignore rules), ingest (one file → a document), watcher (poll, stability, delete)
-│       ├── storage/
-│       │   ├── s3.ts        # StorageSet { files, text }: presigned PUT/GET, head, download, put, delete, headBucket
-│       │   ├── providers.ts # S3_PROVIDER presets: path style, region, whether an endpoint is required
-│       │   └── check.ts     # checkBuckets: the boot-time HeadBucket, as sentences naming the variable
-│       ├── pipeline/
-│       │   ├── content.ts   # storeContent(): extracted text → the text bucket
-│       │   ├── events.ts    # Typed EventEmitter: 'document.uploaded' in, 'document.processed' out
-│       │   ├── runner.ts    # createPipeline({…}) → { run, resume, idle, stop }
-│       │   ├── step-list.ts # STEPS, in order
-│       │   ├── mime.ts      # The upload allowlist
-│       │   ├── pdf-text.ts  # pdftotext: the text layer a PDF already has
-│       │   ├── epub.ts      # readEpub: an EPUB's text, chapter by chapter, in-process
-│       │   ├── html-text.ts # walkHtml: markup off, for EPUB chapters and HTML uploads
-│       │   ├── image.ts     # toOpaquePng and pngHasTransparency: an image ocrmypdf will take
-│       │   ├── decode.ts    # decodeText: a text upload's bytes, in whatever encoding it was saved in
-│       │   ├── thumbnail.ts # thumbnailSource, pdftoppm for a PDF's first page, Pillow to resize an image or a cover
-│       │   └── steps/       # inspect, text, ocr, pdf-text, ebook, vision, metadata, index, thumbnail
-│       └── __tests__/       # Server tests, in the same folders as src; helpers.ts at the root
-├── db/
-│   ├── drizzle/             # Generated migrations (committed)
-│   └── src/
-│       ├── models/          # users, documents, folders, processing-steps, document-chunks, saved-searches, merge-suggestions, sso-providers (@better-auth/sso's), oidc-settings (read only by the boot move), auth (better-auth's tables)
-│       ├── schema.ts        # Every model, for Drizzle and for `@cubicecho/engrafo-db/schema`
-│       ├── relations.ts     # defineRelations config (drives the GraphQL schema)
-│       ├── defaults.ts      # DATABASE_DEFAULTS
-│       ├── wait.ts          # waitForDatabase: boot does not race Postgres
-│       ├── ssl.ts           # requiresSsl: TLS only for an address that could leave the LAN
-│       └── index.ts         # The DB type, the singleton, closeDatabase
-├── .agents/mvp-plan.md      # The plan this repo was built from
-├── Dockerfile               # node:26-slim + ocrmypdf/tesseract/ghostscript; `test` stage runs the suite
-├── docker-compose.dev.yml   # Postgres + RustFS for development
-├── docker-compose.yml       # The whole stack, built from this checkout
-└── docker-compose.quickstart.yml  # The whole stack, pulled — what self-hosters paste
-```
-
-`docker-compose.quickstart.yml` is a published artifact: the README links to its
-raw URL on `main`, and people paste it into Portainer and TrueNAS. Its header
-comments are the install instructions, so changing an env var here means changing
-them there. It pulls `vantreeseba/engrafo:latest` and must never grow a `build:`
-key.
-
-Docker Hub is the primary registry: every compose file and the README name
-`vantreeseba/engrafo`. The release workflow also pushes the same build to
-`ghcr.io/cubicecho/engrafo` as an additional copy; nothing points at it.
+Packages, every source folder, entry points, outside systems, generated paths and
+deployment are in [the map](_agents/map.md), including why `docker-compose.quickstart.yml`
+is a published artifact and which registry is primary.
 
 ## Commands
 
@@ -304,15 +216,8 @@ services' bodiless 404 reaches the SDK as `Unknown`. At boot, once listening,
 `checkBuckets` heads both buckets and logs a `[storage]` line per failure naming
 the variable; it never stops the server.
 
-**The bucket has to answer CORS, and RustFS does not unless told to.** The page
-is on one port and the bucket on another, so the presigned PUT and the text
-fetch are cross-origin. Every compose file sets `RUSTFS_CORS_ALLOWED_ORIGINS:
-"*"` — the signed URL is the credential, and neither request carries cookies —
-and without it uploads fail in the browser while every server-side call still
-works, which is why no test here notices. Every other provider needs a CORS rule set on
-the bucket itself; the README's "Object storage" section has one per provider. The same files empty
-`RUSTFS_OBS_LOG_DIRECTORY`, which is what puts RustFS's log on stdout instead of
-in a file inside the container.
+**The bucket has to answer CORS, and RustFS does not unless told to.** Every compose
+file sets `RUSTFS_CORS_ALLOWED_ORIGINS: "*"`; see [traps](_agents/traps.md).
 
 **The pipeline is an in-process event, and that is deliberate.** There is no
 queue: `completeDocumentUpload` emits `document.uploaded` and returns.
@@ -320,7 +225,8 @@ queue: `completeDocumentUpload` emits `document.uploaded` and returns.
 document emitted twice runs once, and a counting limiter (`OCR_CONCURRENCY`)
 bounds how many run at all — OCR is CPU-bound and a dropped folder would
 otherwise fork one `ocrmypdf` per file. Swapping in a real queue later means
-changing `events.ts` and the boot call; the step contract stays.
+changing `events.ts` and the boot call; the step contract stays. Why:
+[0002](_agents/decisions/0002-in-process-pipeline.md).
 
 **`processing_steps` is the only pipeline state, and it is what makes a restart
 survivable.** At boot `pipeline.resume()` re-emits every document still in
@@ -372,13 +278,8 @@ one in hand, and runs before `pipeline.stop()` in `stopOnSignals`. A file whose
 bytes are already in the owner's archive, uploaded from the browser included,
 is removed without a copy being added: Paperless refuses duplicates too.
 
-**The OCR integration test only really runs in the image.** `ocr.test.ts` skips
-itself without ocrmypdf and ImageMagick, which a dev host usually lacks — so the
-Dockerfile's `test` stage installs both and CI runs the suite there. That stage
-is what caught the orientation model (`tesseract-ocr-osd`) missing from the
-runtime image: `--rotate-pages` and `--deskew` load it, it is packaged apart
-from the languages, and without it every OCR run fails with "Tesseract couldn't
-load any languages". Any new `apt` dependency belongs in both stages.
+**The OCR integration test only really runs in the image.** Any new `apt` dependency
+belongs in both Docker stages; see [traps](_agents/traps.md).
 
 **OCR being *enabled* and OCR being *available* are different questions.**
 `ocrEnabled()` reads the env var; `detectOcr()` asks whether `ocrmypdf` is on the
@@ -400,8 +301,8 @@ page(s) N]` for them, so taken alone it gives a born-digital PDF no text at
 all. When the sidecar has that marker the ocr step reads the archive with
 `pdftotext` instead, which has every page's text layer, the PDF's own and the
 recognised one. When OCR does not run (not asked for, or unavailable), the
-`pdf-text` step reads the original the same way. It is last in `STEPS` so a
-document mid-pipeline at upgrade gets it at a new position. `pdftotext` is
+`pdf-text` step reads the original the same way. It sits after `ocr` in `STEPS`,
+not beside `text`, so a document mid-pipeline at that upgrade got it at a new position. `pdftotext` is
 `poppler-utils`, in both Docker stages, and `detectPdfText()` asks for it at
 boot like `detectOcr()`.
 
@@ -983,8 +884,9 @@ after every delete, restore and purge rather than polled.
 **Report `NOT_FOUND`, never `FORBIDDEN`.** "You may not touch this" confirms the
 row exists, which is itself something the caller is not entitled to know.
 `loadOwned` in `documents/resolvers.ts` returns `NOT_FOUND` for an id that is not
-a UUID, too. `FORBIDDEN` exists for one thing only: an instance-level setting the
-caller may not change (`pairSso`, `unpairSso`), where there is no row to hide.
+a UUID, too. `FORBIDDEN` is only for an instance-level setting the caller may not
+change (`pairSso`, `unpairSso`, the vision settings), where there is no row to hide.
+Why: [0006](_agents/decisions/0006-not-found-never-forbidden.md).
 
 **A duplicate is a warning, matched only within one user's documents.**
 `documentDuplicates(ids)` in `documents/duplicates.ts` answers, for each of the
@@ -1144,14 +1046,8 @@ when a document is `uploaded` or `processing` and stop otherwise. There is no
 subscription: the pipeline runs inside the server process and says nothing until
 it is asked.
 
-**The browser is not in a secure context.** A self-hosted instance is reached
-over plain HTTP at a LAN address, and `http://nas.local:3004` is not a secure
-context — only HTTPS and `localhost` are. So `crypto.randomUUID`,
-`crypto.subtle`, `navigator.clipboard` and the rest are simply *undefined*
-there, and calling one throws `… is not a function` in the handler that reached
-for it. `clientId()` in `app/src/lib/id.ts` is the replacement for
-`crypto.randomUUID()`; anything else in that family needs the same treatment or
-a feature check. Dev never catches this, because Vite serves on `localhost`.
+**The browser is not in a secure context.** Use `clientId()` (`app/src/lib/id.ts`), not
+`crypto.randomUUID()`; see [traps](_agents/traps.md).
 
 **The chrome is cubeui's chrome.** `SidebarLayout` with a `Sidebar` in it, the
 palette from `app/cubeui-tokens.css`, and the registry's components for
@@ -1166,9 +1062,8 @@ and `content`. An icon-only button is a `Button` in an `icon*` size with an
 `aria-label` (it will not typecheck without one), and it shows a tooltip only
 when given a `hint`; a destructive one is a `ConfirmButton` whose description
 says what is lost. Forms are TanStack Form through `useAppForm` (`login.tsx`,
-and `rename-document-dialog.tsx`). A `form.SubmitButton` outside its `<form>`,
-as in a dialog's footer, submits by itself — do not give it an `onClick` that
-calls `handleSubmit()` too, or the form submits twice. Colours in app code are cubeui's token names — `foreground`,
+and `rename-document-dialog.tsx`). A `form.SubmitButton` in a dialog's footer takes
+no `onClick` ([traps](_agents/traps.md)). Colours in app code are cubeui's token names — `foreground`,
 `secondary`, `positive`, `warning`, `negative`, `info`, `hover`, `active` — and
 "muted" is an opacity (`text-foreground/60`), not a token; the shadcn alias
 names (`muted-foreground`, `destructive`, `accent`) appear only in vendored
@@ -1185,21 +1080,12 @@ sitting in a capped column. Adding a screen means a route in
 
 Three things about that shell that are easy to break:
 
-- **`h-svh`, and `min-h-0` all the way down.** `PageLayout` scrolls its own body
-  and pins its header, which only works if an ancestor has a real height. A flex
-  item's floor is its content, so every flex ancestor between the shell and the
-  page needs `min-h-0` or the body grows instead of scrolling and the header
-  quietly stops sticking.
+- **`h-svh`, and `min-h-0` all the way down** ([traps](_agents/traps.md)).
 - **Below `md` the sidebar is replaced by a bar, and the bar is 320px wide on a
   small phone.** It holds the two nav icons and sign-out and nothing else. The
   compact `ThemePicker` is in the sidebar's foot but not in the bar, because it
   does not fit; the `Narrow` story asserts the bar does not overflow.
-- **The theme is applied in `index.html`, not in React.** The inline script in
-  the document head sets the `dark` class before first paint. React mounts
-  *after* the first paint, so choosing the theme in a component is a white flash
-  on every load for anyone in dark mode. That script is cubeui's
-  `THEME_PRE_PAINT_SCRIPT` pasted in, and has to be re-pasted if
-  `ui/theme-picker` changes its storage keys.
+- **The theme is applied in `index.html`, not in React** ([traps](_agents/traps.md)).
 
 **The theme has three states, not two.** `system`, `light`, `dark` — a device
 preference, stored by cubeui under `cubeui-theme`, never on the account, which
@@ -1266,30 +1152,20 @@ registered twice: `viteFinal` in `main.ts` for the dev server, and again in
 **Accessibility failures are test failures.** `a11y: { test: 'error' }`.
 Collecting a report nobody reads is not a check.
 
-**Three vitest projects, and the order matters.** `node` (PGlite) and `dom`
-(jsdom) are `groupOrder: 0`; `storybook` (Chromium) is `groupOrder: 1`, so it
-runs last and alone. Run alongside the browser, PGlite loses — it builds a
-Postgres per test file, and the failure surfaces as a database `beforeEach`
-timing out, which is the wrong place to look. The storybook project also sets
-`fileParallelism: false`: parallel browser sessions drop their websocket partway
-through and the run dies with "browser connection was closed".
+**Three vitest projects, and the order matters.** `node` and `dom` run first, `storybook`
+last and alone; see [traps](_agents/traps.md).
 
 ## Code style
 
 - Biome, single quotes, 2-space indent, 120 columns, trailing commas. `npm run check` applies the safe fixes; CI runs `npx biome ci .`, which writes nothing.
-- `biome.json` is parsed as strict JSON here — **no comments in it**, or Biome
-  reports a confusing "nested root configuration" error.
+- No comments in `biome.json` ([traps](_agents/traps.md)).
 - `server/` and `db/` have no build step: Node 26 strips the types as it loads
   each file, with no flag. So **relative imports there carry an explicit `.ts`
   extension**, and the same Node major runs in dev, CI and the image
   (`node:26-slim`). `app/` is
   bundled by Vite and omits it.
-- **Never add `--preserve-symlinks`.** It resolves `@cubicecho/engrafo-db` to its
-  path inside `node_modules`, and Node refuses to strip types from anything
-  under there.
-- `import './core/preflight.ts';` stays first in `server/src/index.ts`, separated by a
-  blank line so Biome's import sorting leaves it there. It has to run before
-  `@cubicecho/engrafo-db` is imported.
+- Never add `--preserve-symlinks`, and keep `import './core/preflight.ts';` first in
+  `server/src/index.ts` ([traps](_agents/traps.md)).
 - Comments explain *why*. The code already says what.
 
 ## Generated output
