@@ -220,7 +220,8 @@ queue: `completeDocumentUpload` emits `document.uploaded` and returns.
 document emitted twice runs once, and a counting limiter (`OCR_CONCURRENCY`)
 bounds how many run at all — OCR is CPU-bound and a dropped folder would
 otherwise fork one `ocrmypdf` per file. Swapping in a real queue later means
-changing `events.ts` and the boot call; the step contract stays.
+changing `events.ts` and the boot call; the step contract stays. Why:
+[0002](_agents/decisions/0002-in-process-pipeline.md).
 
 **`processing_steps` is the only pipeline state, and it is what makes a restart
 survivable.** At boot `pipeline.resume()` re-emits every document still in
@@ -883,8 +884,9 @@ after every delete, restore and purge rather than polled.
 **Report `NOT_FOUND`, never `FORBIDDEN`.** "You may not touch this" confirms the
 row exists, which is itself something the caller is not entitled to know.
 `loadOwned` in `documents/resolvers.ts` returns `NOT_FOUND` for an id that is not
-a UUID, too. `FORBIDDEN` exists for one thing only: an instance-level setting the
-caller may not change (`pairSso`, `unpairSso`), where there is no row to hide.
+a UUID, too. `FORBIDDEN` is only for an instance-level setting the caller may not
+change (`pairSso`, `unpairSso`, the vision settings), where there is no row to hide.
+Why: [0006](_agents/decisions/0006-not-found-never-forbidden.md).
 
 **A duplicate is a warning, matched only within one user's documents.**
 `documentDuplicates(ids)` in `documents/duplicates.ts` answers, for each of the
