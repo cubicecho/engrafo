@@ -21,10 +21,17 @@ export interface ChatRequest {
   messages: Array<{ role: string; content: string | ContentPart[] }>;
 }
 
-/** What the fake endpoint answers: the reply's text, and why it stopped, `stop` unless said. */
+/** What the fake endpoint answers. */
 export interface Answer {
+  /** The reply's text. */
   content: string;
-  finishReason?: string;
+  /**
+   * Why the reply stopped. Null closes the stream after the text without saying, as a server or a
+   * proxy that gives up partway does.
+   *
+   * @defaultValue `'stop'`
+   */
+  finishReason?: string | null;
 }
 
 /**
@@ -34,7 +41,6 @@ export interface Answer {
  * @param model - The model the request named.
  * @param delta - What this chunk adds to the reply.
  * @param finishReason - Why the reply stopped, on the last chunk only.
- * @returns Nothing.
  */
 function writeChunk(res: ServerResponse, model: string, delta: object, finishReason: string | null): void {
   const chunk = {
@@ -74,7 +80,12 @@ export async function fakeEndpoint(
       }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       writeChunk(res, body.model, { role: 'assistant', content: reply.content }, null);
-      writeChunk(res, body.model, {}, reply.finishReason ?? 'stop');
+      const { finishReason = 'stop' } = reply;
+      if (finishReason === null) {
+        res.end();
+        return;
+      }
+      writeChunk(res, body.model, {}, finishReason);
       res.end('data: [DONE]\n\n');
     });
   });

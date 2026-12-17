@@ -295,6 +295,11 @@ async function transcribe(
         `The vision model did not finish ${label}: it hit the reply limit of ${vision.maxResponseTokens} tokens, so it likely looped.`,
       );
     }
+    // A server or proxy that closes the stream partway throws nothing: the only sign is that the
+    // model never said why it stopped.
+    if (reply.finishReason === undefined) {
+      throw new Error(`The vision model did not finish ${label}: the reply ended before the model said it was done.`);
+    }
     transcript.push(markdown ? unfence(reply.text.trim()) : reply.text.trim());
   }
   await reportProgress(pages.length, pages.length);

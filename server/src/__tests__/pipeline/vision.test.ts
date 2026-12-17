@@ -230,6 +230,7 @@ describe('vision step against an OpenAI-compatible endpoint', () => {
 
       const [request] = endpoint.bodies;
       expect(request.model).toBe('test-vlm');
+      expect(request.stream).toBe(true);
       expect(request.temperature).toBe(0.6);
       expect(request.messages[0]).toMatchObject({ role: 'system', content: TRANSCRIBE });
       const parts = request.messages.at(-1)?.content as Array<{ type: string }>;
@@ -408,6 +409,34 @@ describe('vision step against an OpenAI-compatible endpoint', () => {
       expect(patch).toBeUndefined();
       expect(storage.text.objects.size).toBe(0);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('likely looped'));
+    } finally {
+      await endpoint.close();
+    }
+  });
+
+  it('fails a read someone asked for when the reply ends early, and saves none of it', async () => {
+    const endpoint = await visionEndpoint(() => ({ content: 'INVOICE 4821, and then', finishReason: null }));
+    try {
+      await expect(runStep({ ...CONFIG, vision: endpoint.vision })).rejects.toThrow(
+        /did not finish page 1 of 1: the reply ended/,
+      );
+    } finally {
+      await endpoint.close();
+    }
+  });
+
+  it('on "auto", keeps the text it had when the reply ends early, and still succeeds', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const endpoint = await visionEndpoint(() => ({ content: 'INVOICE 4821, and then', finishReason: null }));
+    try {
+      const { patch, storage } = await runStep(
+        { ...CONFIG, vision: endpoint.vision },
+        doc({ visionRequested: false, contentKey: 'text/u/scan.txt' }),
+      );
+
+      expect(patch).toBeUndefined();
+      expect(storage.text.objects.size).toBe(0);
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^\[vision\] .*the reply ended/));
     } finally {
       await endpoint.close();
     }
