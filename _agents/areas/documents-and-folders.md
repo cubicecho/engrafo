@@ -71,9 +71,9 @@ runner's `execute`, `resume` and `catchUp`. A new read of `documents` needs it t
 `server/src/__tests__/trash/reads.test.ts` fails on one that reaches neither `notTrashed()`
 nor `documents.deletedAt`, unless its `ALLOWED` table says why. The test cannot see
 a table read through `alias(documents, …)`, a relational `with: { documents: … }`, or a
-table named only in SQL text. drizzle-graphql's own `softDelete` is not used: it generates `restoreDocuments` whatever `features` says, and a
-restore here has to follow the name rule and restart the pipeline. A trashed document holds
-no name:
+table named only in SQL text. drizzle-graphql's own `softDelete` is not used: it generates
+`restoreDocuments` whatever `features` says, and a restore here has to follow the name rule
+and restart the pipeline. A trashed document holds no name:
 `uq_documents_user_folder_title` is partial (`WHERE deleted_at IS NULL`) and `namesIn`
 skips them, so a restore takes `lockNames` and numbers itself with `freeName` (`scan (2)`)
 when the name was taken since. `deleteFolder` deletes the folder rows and moves everything

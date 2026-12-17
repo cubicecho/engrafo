@@ -133,6 +133,7 @@ function memberName(node: AstNode): string | undefined {
  * @param filePath - The file's path, which also tells oxc the language.
  * @param text - Its source.
  * @returns The parsed file.
+ * @throws If the file does not parse.
  */
 function parseSource(filePath: string, text: string): SourceFile {
   const { program, errors } = parseSync(filePath, text);
@@ -269,8 +270,10 @@ function isDocumentsTable(names: SchemaNames, node: unknown): boolean {
  * @param statements - A program's or block's body.
  * @param name - The name looked for.
  * @param project - Loads a module an import points at.
- * @returns What the name stands for, `null` when it is declared but cannot be followed (an
- *   import from a package), or undefined when these statements do not declare it.
+ * @returns What the name stands for, `null` when it cannot be followed, or undefined when undeclared.
+ *
+ * @remarks
+ * A name cannot be followed when it is declared by an import from a package.
  */
 function declarationIn(
   file: SourceFile,
@@ -375,12 +378,14 @@ function resolve(file: SourceFile, reference: AstNode, project: SourceProject): 
 
 /**
  * Whether an identifier may stand for a condition, so is worth following to its declaration.
- * In `doc.id`, `doc` is data: following it to the call that made it would pass a read on
- * whatever that call does.
  *
  * @param file - The file it is in.
  * @param node - An `Identifier`.
  * @returns False for both names in `a.x` and for an object key (`{ x: 1 }`).
+ *
+ * @remarks
+ * In `doc.id`, `doc` is data: following it to the call that made it would pass a read on
+ * whatever that call does.
  */
 function mayBeCondition(file: SourceFile, node: AstNode): boolean {
   const parent = file.parents.get(node);
@@ -466,8 +471,10 @@ function chainConditions(file: SourceFile, read: AstNode, ownConditions: AstNode
  *
  * @param file - The file it is in.
  * @param node - The node.
- * @returns A function declaration's name, the const or property an arrow or function is
- *   assigned to, or null at the top level. Anonymous callbacks are looked through.
+ * @returns The function's name, the const or property it is assigned to, or null at the top level.
+ *
+ * @remarks
+ * Anonymous callbacks are looked through, to the named function around them.
  */
 function enclosingFunctionName(file: SourceFile, node: AstNode): string | null {
   for (const scope of ancestors(file, node)) {
@@ -488,8 +495,10 @@ function enclosingFunctionName(file: SourceFile, node: AstNode): string | null {
  * The place in a read that a failure points at.
  *
  * @param read - The read's call or `sql` template.
- * @returns An offset in the file: a call's method (the `from` of `db.select().from(documents)`),
- *   or the start of a template.
+ * @returns An offset in the file: a call's method, or the start of a template.
+ *
+ * @remarks
+ * A call's method is the `from` of `db.select().from(documents)`.
  */
 function readStart(read: AstNode): number {
   const method = isNode(read.callee) ? read.callee.property : undefined;
@@ -501,8 +510,10 @@ function readStart(read: AstNode): number {
  *
  * @param names - The file's names for the schema.
  * @param node - Any node.
- * @returns The other expressions of a `sql` template holding `${documents}`, or undefined for
- *   anything else. `${documents.id}` names a column, so it does not count.
+ * @returns The other expressions of a `sql` template holding `${documents}`, or undefined.
+ *
+ * @remarks
+ * `${documents.id}` names a column, not the table, so it does not count.
  */
 function sqlReadConditions(names: SchemaNames, node: AstNode): AstNode[] | undefined {
   const isSqlTemplate = node.type === 'TaggedTemplateExpression' && identifierName(node.tag) === SQL_TAG;
@@ -530,8 +541,10 @@ function isRelationalTarget(node: unknown): boolean {
  *
  * @param names - The file's names for the schema.
  * @param node - Any node.
- * @returns A builder call's arguments after the table, or all of a relational query's, or
- *   undefined when the node is not a call that reads `documents`.
+ * @returns A builder call's arguments after the table, all of a relational query's, or undefined.
+ *
+ * @remarks
+ * Undefined means the node is not a call that reads `documents`.
  */
 function callReadConditions(names: SchemaNames, node: AstNode): AstNode[] | undefined {
   const { callee } = node;
