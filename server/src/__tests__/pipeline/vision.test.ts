@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -18,84 +17,28 @@ import {
 } from '../../pipeline/steps/vision.ts';
 import type { RunConfig } from '../../pipeline/types.ts';
 import type { VisionConfig } from '../../vision/settings.ts';
+import { type Answer, type ChatRequest, fakeEndpoint } from '../fake-model.ts';
 import { createFakeEmbedder, createFakeStorage } from '../helpers.ts';
 
 const exec = promisify(execFile);
 
-interface OpenAIRequest {
-  model: string;
-  temperature?: number;
-  max_tokens?: number;
-  max_completion_tokens?: number;
-  messages: Array<{
-    role: string;
-    content: string | Array<{ type: string; image_url?: { url: string; detail?: string } }>;
-  }>;
-}
-
 /**
- * A real OpenAI-compatible server on an ephemeral port, rather than a mocked `ask`. What is worth
- * proving here is that a page reaches the wire as an `image_url` part at all, which a stub
- * standing in for the one function that builds the request cannot say anything about.
+ * The shared fake endpoint, with the step's settings pointed at it. A real server rather than a
+ * mocked `ask`, because what is worth proving here is that a page reaches the wire as an
+ * `image_url` part at all, which a stub standing in for the function that builds the request
+ * cannot say anything about.
+ *
+ * @param reply - What to answer each page with: its text, an answer with a `finish_reason`, or a
+ *   status to fail with.
+ * @returns The step's vision settings, every request body received, and a way to close it.
  */
-/** A reply the fake endpoint sends with a `finish_reason` other than `stop`. */
-interface Finished {
-  content: string;
-  finishReason: string;
-}
-
-async function fakeEndpoint(reply: (body: OpenAIRequest) => string | Finished | { status: number }) {
-  const bodies: OpenAIRequest[] = [];
-  const server: Server = createServer((req, res) => {
-    let raw = '';
-    req.on('data', (chunk) => {
-      raw += chunk;
-    });
-    req.on('end', () => {
-      const body = JSON.parse(raw) as OpenAIRequest;
-      bodies.push(body);
-      const answer = reply(body);
-      if (typeof answer !== 'string' && 'status' in answer) {
-        res.writeHead(answer.status, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: 'nope' } }));
-        return;
-      }
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          id: 'chatcmpl-test',
-          object: 'chat.completion',
-          created: 0,
-          model: 'test-vlm',
-          choices: [
-            {
-              index: 0,
-              message: { role: 'assistant', content: typeof answer === 'string' ? answer : answer.content },
-              finish_reason: typeof answer === 'string' ? 'stop' : answer.finishReason,
-            },
-          ],
-        }),
-      );
-    });
+async function visionEndpoint(reply: (body: ChatRequest) => string | Answer | { status: number }) {
+  const endpoint = await fakeEndpoint((body) => {
+    const answer = reply(body);
+    return typeof answer === 'string' ? { content: answer } : answer;
   });
-
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as { port: number };
-  const vision: VisionConfig = {
-    baseUrl: `http://127.0.0.1:${port}/v1`,
-    apiKey: '',
-    model: 'test-vlm',
-    requestTimeoutSeconds: 30,
-    maxResponseTokens: 8192,
-    imageDetail: 'auto',
-    temperature: 0.6,
-    sampler: {},
-    textFormat: 'plain',
-    prompt: null,
-    auto: true,
-    skipOcr: false,
-  };
-  return { vision, bodies, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+  const vision: VisionConfig = { ...VISION, baseUrl: endpoint.baseUrl, auto: true };
+  return { vision, bodies: endpoint.bodies, close: endpoint.close };
 }
 
 const VISION: VisionConfig = {
@@ -195,7 +138,7 @@ async function runStep(config: RunConfig, document: Document = doc(), body: Buff
 }
 
 /** The image the model was shown on request `index`, as a data URL. */
-function shownImage(body: OpenAIRequest | undefined): string {
+function shownImage(body: ChatRequest | undefined): string {
   const parts = body?.messages.at(-1)?.content as Array<{ image_url?: { url: string } }>;
   return parts[1]?.image_url?.url ?? '';
 }
@@ -274,7 +217,7 @@ describe('unfence', () => {
 
 describe('vision step against an OpenAI-compatible endpoint', () => {
   it('shows the page to the model as uploaded, at the set temperature, and stores what comes back', async () => {
-    const endpoint = await fakeEndpoint(() => 'INVOICE 4821\nDue on receipt');
+    const endpoint = await visionEndpoint(() => 'INVOICE 4821\nDue on receipt');
     try {
       const { patch, storage, progress } = await runStep({ ...CONFIG, vision: endpoint.vision });
       expect(progress).toEqual([
@@ -298,7 +241,7 @@ describe('vision step against an OpenAI-compatible endpoint', () => {
   });
 
   it('stores plain text by default, said as plain', async () => {
-    const endpoint = await fakeEndpoint(() => '# 4711');
+    const endpoint = await visionEndpoint(() => '# 4711');
     try {
       const { patch } = await runStep({ ...CONFIG, vision: endpoint.vision });
       expect(patch?.contentFormat).toBe('plain');
@@ -308,7 +251,7 @@ describe('vision step against an OpenAI-compatible endpoint', () => {
   });
 
   it('asks for Markdown when the admin chose it, takes a fence off, and stores it as Markdown', async () => {
-    const endpoint = await fakeEndpoint(
+    const endpoint = await visionEndpoint(
       () => '```markdown\n# Invoice 4821\n\n| Item | Total |\n| --- | --- |\n| Kettle | 12.50 |\n```',
     );
     try {
@@ -328,7 +271,7 @@ describe('vision step against an OpenAI-compatible endpoint', () => {
   });
 
   it("sends the admin's own instructions in place of the built-in ones, whatever the format", async () => {
-    const endpoint = await fakeEndpoint(() => '# Invoice 4821');
+    const endpoint = await visionEndpoint(() => '# Invoice 4821');
     try {
       const prompt = 'Transcribe this page as Markdown. Tables as HTML.';
       const { patch } = await runStep({
@@ -344,7 +287,7 @@ describe('vision step against an OpenAI-compatible endpoint', () => {
   });
 
   it('caps the reply, sets the detail and the temperature as the admin set them', async () => {
-    const endpoint = await fakeEndpoint(() => 'INVOICE 4821');
+    const endpoint = await visionEndpoint(() => 'INVOICE 4821');
     try {
       await runStep({
         ...CONFIG,
@@ -363,7 +306,7 @@ describe('vision step against an OpenAI-compatible endpoint', () => {
   });
 
   it('sends the sampler fields the admin set, under their wire names, and no others', async () => {
-    const endpoint = await fakeEndpoint(() => 'INVOICE 4821');
+    const endpoint = await visionEndpoint(() => 'INVOICE 4821');
     try {
       await runStep({
         ...CONFIG,
@@ -381,7 +324,7 @@ describe('vision step against an OpenAI-compatible endpoint', () => {
 
   it('on "auto", keeps the text it had when the endpoint refuses, and still succeeds', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const endpoint = await fakeEndpoint(() => ({ status: 400 }));
+    const endpoint = await visionEndpoint(() => ({ status: 400 }));
     try {
       const { patch, storage } = await runStep(
         { ...CONFIG, vision: endpoint.vision },
@@ -401,7 +344,7 @@ describe('vision step against an OpenAI-compatible endpoint', () => {
   it('in place of OCR, runs OCR when the endpoint refuses, as it would have run without the model', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ocr = vi.spyOn(ocrStep, 'run').mockResolvedValue({ archiveKey: 'archives/u/scan.pdf' });
-    const endpoint = await fakeEndpoint(() => ({ status: 400 }));
+    const endpoint = await visionEndpoint(() => ({ status: 400 }));
     try {
       const skipping = { ...CONFIG, vision: { ...endpoint.vision, skipOcr: true } };
       const { patch } = await runStep(skipping, doc({ visionRequested: false }));
@@ -425,7 +368,7 @@ describe('vision step against an OpenAI-compatible endpoint', () => {
 
   it('fails the step with the reason when someone asked for the read', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const endpoint = await fakeEndpoint(() => ({ status: 400 }));
+    const endpoint = await visionEndpoint(() => ({ status: 400 }));
     try {
       await expect(runStep({ ...CONFIG, vision: endpoint.vision })).rejects.toThrow(/page 1 of 1/);
     } finally {
@@ -435,7 +378,7 @@ describe('vision step against an OpenAI-compatible endpoint', () => {
 
   it('treats a blank answer as a model that did not read, not as a blank page', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const endpoint = await fakeEndpoint(() => '   ');
+    const endpoint = await visionEndpoint(() => '   ');
     try {
       const { patch, storage } = await runStep({ ...CONFIG, vision: endpoint.vision }, doc({ visionRequested: false }));
       expect(patch).toBeUndefined();
@@ -450,7 +393,7 @@ describe('vision step against an OpenAI-compatible endpoint', () => {
   it('treats a reply cut off at the limit as a page it did not finish, and saves none of it', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const loop = 'Total 12.50\n'.repeat(50);
-    const endpoint = await fakeEndpoint(() => ({ content: loop, finishReason: 'length' }));
+    const endpoint = await visionEndpoint(() => ({ content: loop, finishReason: 'length' }));
     try {
       // Asked for: the step fails and says why, so Retry is the way back.
       await expect(runStep({ ...CONFIG, vision: { ...endpoint.vision, maxResponseTokens: 4096 } })).rejects.toThrow(
@@ -487,7 +430,7 @@ const [hasPillow, hasGhostscript, hasMagick] = await Promise.all([
 
 describe.skipIf(hasPillow === false)('an image the model may not read as it is', () => {
   it('shows a see-through PNG as an opaque one', { timeout: 30_000 }, async () => {
-    const endpoint = await fakeEndpoint(() => 'text');
+    const endpoint = await visionEndpoint(() => 'text');
     try {
       await runStep({ ...CONFIG, vision: endpoint.vision }, doc({ mimeType: 'image/png' }));
       const url = shownImage(endpoint.bodies[0]);
@@ -501,7 +444,7 @@ describe.skipIf(hasPillow === false)('an image the model may not read as it is',
 
 describe.skipIf((hasPillow && hasGhostscript && hasMagick) === false)('documents of many pages', () => {
   it('reads every page of a PDF, in order, from the archive when there is one', { timeout: 60_000 }, async () => {
-    const endpoint = await fakeEndpoint((body) => `page of ${shownImage(body).length} chars`);
+    const endpoint = await visionEndpoint((body) => `page of ${shownImage(body).length} chars`);
     const tmpDir = await mkdtemp(join(tmpdir(), 'engrafo-vision-pdf-'));
     try {
       // Two pages of visibly different sizes, so the transcripts are distinct.
@@ -534,7 +477,7 @@ describe.skipIf((hasPillow && hasGhostscript && hasMagick) === false)('documents
   });
 
   it('reads every frame of a TIFF as a page', { timeout: 60_000 }, async () => {
-    const endpoint = await fakeEndpoint(() => 'frame');
+    const endpoint = await visionEndpoint(() => 'frame');
     const tmpDir = await mkdtemp(join(tmpdir(), 'engrafo-vision-tiff-'));
     try {
       const tiff = join(tmpDir, 'pages.tiff');

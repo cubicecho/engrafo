@@ -131,7 +131,8 @@ describe('checkUser', () => {
   });
 
   it('keeps the rules’ score when the endpoint fails, and waits before asking again', async () => {
-    const { bodies } = await setUpModel(() => ({ status: 500 }));
+    // A 400 rather than a 5xx: agent-core retries a 5xx, and counting its retries tests agent-core.
+    const { bodies } = await setUpModel(() => ({ status: 400 }));
     await seedAndRescore();
     const before = await formRow();
 

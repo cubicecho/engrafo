@@ -63,7 +63,7 @@ const VISION_SDL = parse(`
     auto: Boolean!
     "With auto on: the model reads in OCR's place, so ocrmypdf does not read the page first and no PDF/A archive is written."
     skipOcr: Boolean!
-    "How long one page may take, in seconds."
+    "How long the model may go quiet on a page, the wait for its first word included, in seconds."
     requestTimeoutSeconds: Int!
     "The longest reply one page may get, in tokens."
     maxResponseTokens: Int!

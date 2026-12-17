@@ -9,9 +9,9 @@ import { samplerBody, type VisionConfig } from './settings.ts';
 export interface TextQuestionOptions {
   /** The longest reply, in tokens. */
   maxTokens: number;
-  /** The longest the answer may take, in seconds, when the admin's per-page timeout is longer. */
+  /** How long the model may go quiet, in seconds, when the admin's per-page timeout is longer. */
   maxTimeoutSeconds: number;
-  /** Where agent-core's notices go: what the endpoint refused and was retried without. */
+  /** Where agent-core's notices go: what the endpoint refused, and each lost request it retried. */
   onNotice: NonNullable<SideTaskOptions['onNotice']>;
   /** Abandons the call. */
   signal?: AbortSignal;
@@ -33,7 +33,7 @@ export function askTextQuestion(
   user: string,
   { maxTokens, maxTimeoutSeconds, onNotice, signal }: TextQuestionOptions,
 ): Promise<SideTaskReply> {
-  // The admin's timeout is per page and can be ten minutes.
+  // The admin's timeout is sized for a page's prefill and can be ten minutes.
   const endpoint = { ...vision, requestTimeoutSeconds: Math.min(vision.requestTimeoutSeconds, maxTimeoutSeconds) };
   return askReply(endpoint, vision.model, system, user, {
     maxTokens,
