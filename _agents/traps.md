@@ -69,6 +69,17 @@ is fixed so a trap can no longer happen, remove its entry.
 - **Where:** `db/src/models/document-chunks.ts::SEARCH_TABLES`,
   `server/src/search/search.ts`
 
+### A streamed reply that stops early reads as a whole one
+
+- **Symptom:** a document's text ends mid-sentence after a read with the vision model, and
+  the step says it succeeded.
+- **Cause:** agent-core streams a side task. When the server or a proxy closes the stream
+  cleanly partway, `askReply` returns what arrived with `finishReason` undefined, and throws
+  nothing.
+- **Avoid it by:** treating an undefined `finishReason` as unfinished, as well as
+  `FinishReason.Length`, wherever the reply is stored.
+- **Where:** `server/src/pipeline/steps/vision.ts`, `server/src/vision/ask.ts::askTextQuestion`
+
 ### A word search that misses the index
 
 - **Symptom:** word searches get slow as the archive grows.
