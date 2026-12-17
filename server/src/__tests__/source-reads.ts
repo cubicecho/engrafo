@@ -5,11 +5,6 @@ import { parseSync } from 'oxc-parser';
 // Finds every hand-written read of `documents` in the server's source and says whether it decides
 // about the trash. Generated reads are scoped by `tenancy.ts`; these are not, and a read that
 // forgets `notTrashed()` shows the user a document they deleted, with nothing else to say so.
-//
-// A read decides when a condition on it reaches `documents.deletedAt`: in its own `where`, or in
-// a local const or function it names, or in a function imported from another module of the
-// server, followed as far as it goes. `notTrashed()` passes that way, and so does a read that
-// names the column itself, as the trash's own reads do.
 
 /** The module `documents` is imported from. */
 const SCHEMA_MODULE = '@cubicecho/engrafo-db/schema';
@@ -17,6 +12,8 @@ const DOCUMENTS = 'documents';
 const DELETED_AT = 'deletedAt';
 /** Query-builder calls that take the table they read as their first argument. */
 const READ_METHODS = new Set(['from', 'innerJoin', 'leftJoin', 'rightJoin', 'fullJoin']);
+/** The tag of drizzle's raw SQL templates. */
+const SQL_TAG = 'sql';
 const FUNCTION_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 
 /** A node of oxc's ESTree output, read loosely: the scan needs only a few fields of each. */
@@ -49,6 +46,7 @@ export interface SourceProject {
 export interface DocumentsRead {
   /** The file's path, as the project was asked for it. */
   file: string;
+  /** Where the read's call or `sql` template starts, counted from 1. */
   line: number;
   /** The nearest named function around the read, or null at the top level. */
   inFunction: string | null;
@@ -362,12 +360,12 @@ function reachesDeletedAt(
 }
 
 /**
- * The conditions a read is filtered by: every `where` on its chain, and its own condition when
- * it is a join or a relational query.
+ * The conditions a read is filtered by: every `where` on its chain, and its own conditions when
+ * it is a join, a relational query or a `sql` template.
  *
  * @param file - The file the read is in.
- * @param read - The call that names `documents`.
- * @param ownConditions - The read call's own arguments that are conditions.
+ * @param read - The call or `sql` template that names `documents`.
+ * @param ownConditions - The call's arguments or the template's expressions that are conditions.
  * @returns The condition nodes.
  */
 function chainConditions(file: SourceFile, read: AstNode, ownConditions: AstNode[]): AstNode[] {
@@ -414,15 +412,33 @@ function enclosingFunctionName(file: SourceFile, node: AstNode): string | null {
 }
 
 /**
- * Where the call that names the table starts, rather than the chain it ends: the `.from(` of
- * `db.select().from(documents)`, so a failure points at the line to change.
+ * The place in a read that a failure points at.
  *
- * @param read - The read's call.
- * @returns An offset in the file.
+ * @param read - The read's call or `sql` template.
+ * @returns An offset in the file: a call's method (the `from` of `db.select().from(documents)`),
+ *   or the start of a template.
  */
-function readCallStart(read: AstNode): number {
+function readStart(read: AstNode): number {
   const method = isNode(read.callee) ? read.callee.property : undefined;
   return isNode(method) ? method.start : read.start;
+}
+
+/**
+ * What else a raw SQL template interpolates, when it names the table.
+ *
+ * @param node - Any node.
+ * @param documents - The file's name for the table.
+ * @returns The other expressions of a `sql` template holding `${documents}`, or undefined for
+ *   anything else. `${documents.id}` names a column, so it does not count.
+ */
+function sqlReadConditions(node: AstNode, documents: string): AstNode[] | undefined {
+  const isSqlTemplate = node.type === 'TaggedTemplateExpression' && identifierName(node.tag) === SQL_TAG;
+  if (!isSqlTemplate || !isNode(node.quasi)) {
+    return undefined;
+  }
+  const expressions = children(node.quasi).filter((child) => child.type !== 'TemplateElement');
+  const conditions = expressions.filter((expression) => identifierName(expression) !== documents);
+  return conditions.length < expressions.length ? conditions : undefined;
 }
 
 /**
@@ -443,12 +459,17 @@ export function documentsReads(project: SourceProject, filePath: string): Docume
     const conditions = chainConditions(file, read, ownConditions);
     reads.push({
       file: filePath,
-      line: file.text.slice(0, readCallStart(read)).split('\n').length,
+      line: file.text.slice(0, readStart(read)).split('\n').length,
       inFunction: enclosingFunctionName(file, read),
       decidesTrash: conditions.some((condition) => reachesDeletedAt(file, condition, project)),
     });
   };
   walk(file.program, (node) => {
+    const sqlConditions = sqlReadConditions(node, documents);
+    if (sqlConditions) {
+      record(node, sqlConditions);
+      return;
+    }
     if (node.type !== 'CallExpression' || !isNode(node.callee) || node.callee.type !== 'MemberExpression') {
       return;
     }

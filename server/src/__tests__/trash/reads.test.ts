@@ -98,6 +98,16 @@ describe('the scan', () => {
     ['a join with the condition on it', 'db.select().from(folders).innerJoin(documents, notTrashed());', true],
     ['a relational query', 'db.query.documents.findMany({ where: notTrashed() });', true],
     [
+      'a sql template with the condition in it',
+      `sql\`(select count(*) from \${documents} where \${documents.id} = \${id} and \${notTrashed()})\`;`,
+      true,
+    ],
+    [
+      'a sql template without the condition',
+      `sql\`(select count(*) from \${documents} where \${documents.id} = \${id})\`;`,
+      false,
+    ],
+    [
       'an id read off a row a trash-aware function returned',
       'function load() { return db.select().from(folders).where(notTrashed()); }\nconst doc = load();\ndb.select().from(documents).where(eq(documents.id, doc.id));',
       false,
