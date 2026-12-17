@@ -23,6 +23,7 @@ const MIME: Record<string, string> = {
 const ASSETS_PREFIX = '/assets/';
 const IMMUTABLE = `public, max-age=${HTTP_DEFAULTS.assetCacheDays * SECONDS_PER_DAY}, immutable`;
 const REVALIDATE = 'no-cache';
+const NEVER_STORE = 'no-store';
 
 /** A plain Node request handler, which Express can call without knowing what is behind it. */
 export type StaticHandler = (req: IncomingMessage, res: ServerResponse) => void;
@@ -31,7 +32,8 @@ export type StaticHandler = (req: IncomingMessage, res: ServerResponse) => void;
  * Builds the handler that serves the built web client next to /graphql.
  *
  * @param root - Directory holding the Vite build.
- * @returns The handler. Unknown paths answer with index.html, because the SPA owns routing.
+ * @returns The handler. Unknown paths answer with index.html, because the SPA owns routing; a missing
+ * file under /assets is a 404, never the index.
  *
  * @remarks
  * One container is then the whole deployment, and a magic link to /auth/verify needs no second
@@ -59,7 +61,14 @@ export function createStaticHandler(root: string): StaticHandler {
       res.writeHead(HttpStatus.Forbidden).end();
       return;
     }
+    const isHashed = pathname.startsWith(ASSETS_PREFIX);
     if (!existsSync(filePath) || statSync(filePath).isDirectory()) {
+      // The index under a bundle's name would be kept for a year, and the app would not load
+      // for that browser until its cache was cleared.
+      if (isHashed) {
+        res.writeHead(HttpStatus.NotFound, { 'cache-control': NEVER_STORE }).end();
+        return;
+      }
       filePath = join(rootDir, 'index.html');
       if (!existsSync(filePath)) {
         res.writeHead(HttpStatus.NotFound).end();
@@ -68,7 +77,7 @@ export function createStaticHandler(root: string): StaticHandler {
     }
     res.writeHead(HttpStatus.Ok, {
       'content-type': MIME[extname(filePath)] ?? 'application/octet-stream',
-      'cache-control': pathname.startsWith(ASSETS_PREFIX) ? IMMUTABLE : REVALIDATE,
+      'cache-control': isHashed ? IMMUTABLE : REVALIDATE,
     });
     if (req.method === 'HEAD') {
       res.end();
