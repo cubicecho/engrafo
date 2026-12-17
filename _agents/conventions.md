@@ -48,13 +48,15 @@ preferences for this project.
   caller doesn't own is `NOT_FOUND` ([0006](decisions/0006-not-found-never-forbidden.md)).
 - Input is validated with zod in the resolver, before anything is read.
 - Tunables live in `<CONCEPT>_DEFAULTS` objects with the unit in each field name:
-  `server/src/core/defaults.ts`, `db/src/defaults.ts`, `app/src/defaults.ts`. Only
+  `server/src/core/defaults.ts`, `db/src/defaults.ts`, `app/src/defaults.ts`;
+  `server/src/core/config.ts` reads the environment and falls back to them. Only
   `server/src/core/config.ts`, `server/src/core/preflight.ts` and the `db` package read
   `process.env`.
 - Statuses are named: `DocumentStatus` and `StepStatus` in `db/src/models/`, the generated
   enums in the app.
-- Every log line starts with its `[subsystem]` tag (`[server]`, `[pipeline]`, `[vision]`, …).
-  No emoji.
+- Every log line starts with its `[subsystem]` tag: `[server]`, `[db]`, `[storage]`,
+  `[auth]`, `[sso]`, `[trash]`, `[pipeline]`, `[ocr]`, `[vision]`, `[watch]`, `[backup]`, `[mcp]`, `[thumbnail]`,
+  `[merge-suggestions]`, `[preflight]`, `[static]`. No emoji.
 - The app is built by `server/src/http/app.ts::createApp` and booted by
   `server/src/index.ts`, the only file that opens a port, a connection or a signal handler.
 - A story lives next to its component and has a `play` function; there are none under

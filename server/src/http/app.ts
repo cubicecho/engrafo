@@ -73,7 +73,11 @@ export function createApp({ staticDir, backups = createBackups(), mcp, ...deps }
   mountExport(app, { db: graphqlDeps.db, storage: graphqlDeps.storage, links: backups.links });
   if (staticDir !== undefined) {
     const serveStatic = createStaticHandler(staticDir);
-    app.use((req, res) => serveStatic(req, res));
+    app.use((req, res) => {
+      // The kit's handler sets its own cache-control on a file it serves, and none on a 404 or a 500.
+      res.setHeader('cache-control', 'no-store');
+      serveStatic(req, res);
+    });
   }
   return app;
 }

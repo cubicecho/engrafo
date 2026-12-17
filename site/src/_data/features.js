@@ -1,5 +1,5 @@
 // The landing page's feature rows: a card on the left (icon, title, one line),
-// the detail on the right. Every claim here is in the README or AGENTS.md; a
+// the detail on the right. Every claim here is in the README or _agents/; a
 // feature that changes there changes here.
 //
 // `icon` names an entry in _includes/icon.njk. `link` is optional and points
