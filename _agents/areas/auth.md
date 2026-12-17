@@ -5,7 +5,7 @@ Sessions, magic links, OIDC providers and the admin: `server/src/auth/`,
 
 ## `SECURE_LOCAL_NET` is the ecosystem's word for a trusted network
 
-**`SECURE_LOCAL_NET` is the ecosystem's word for a trusted network**, and here it means
+`SECURE_LOCAL_NET` is the ecosystem's word for a trusted network, and here it means
 sign-in needs no link: `requestSignIn` returns a live session for whatever address it is
 handed, and the login page uses it (`if (result.session)`). `AUTH_MAGIC_LINK=false` is the
 older, narrower spelling and still works; `magicLinkRequired()` in `core/config.ts` is
@@ -27,8 +27,8 @@ prove an address before a password is set on it.
 
 ## OIDC providers are `@better-auth/sso` rows, kept by `@cubicecho/better-auth-oidc-pairing`
 
-**OIDC providers are `@better-auth/sso` rows, kept by
-`@cubicecho/better-auth-oidc-pairing`** (`oidcPairingPlugins` in `auth/better-auth.ts`).
+OIDC providers are `@better-auth/sso` rows, kept by
+`@cubicecho/better-auth-oidc-pairing` (`oidcPairingPlugins` in `auth/better-auth.ts`).
 There are two kinds, listed together: the one the environment names (`OIDC_ISSUER`,
 `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_CLIENT_AUTH`, `OIDC_NAME`), kept as the
 `oidc` row and shown as `ENV`, and up to `AUTH_DEFAULTS.oidcMaxProviders` paired from a

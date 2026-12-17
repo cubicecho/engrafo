@@ -21,7 +21,7 @@ component is maintained, not in a copy of it. cubeui has its own Storybook.
 
 ## Two ways to give a story a server
 
-**Two ways to give a story a server**, both under `parameters.apolloClient`
+Two ways to give a story a server, both under `parameters.apolloClient`
 (`app/.storybook/graphql.tsx`), because stories ask two different questions:
 
 - `mocks` — Apollo's own `MockedProvider`, an exact request paired with an exact
