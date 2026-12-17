@@ -92,6 +92,17 @@ is fixed so a trap can no longer happen, remove its entry.
 - **Avoid it by:** writing no comments in it.
 - **Where:** `biome.json`
 
+### A Biome override turns the linter back on for vendored files
+
+- **Symptom:** `npx biome ci .` reports errors in `app/src/components/ui/` and the other
+  vendored files after a new override is added.
+- **Cause:** overrides apply in order, and one that sets linter rules for a path also
+  enables the linter there, undoing the vendored files' `"linter": { "enabled": false }`
+  when it comes after it.
+- **Avoid it by:** putting a new override that covers vendored paths before the vendored
+  files' override, as the `noJsRestrictedProperties` one for `app/` is.
+- **Where:** `biome.json`
+
 ### PGlite times out beside the browser tests
 
 - **Symptom:** a database `beforeEach` times out, or a Storybook run dies with "browser
