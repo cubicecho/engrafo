@@ -6,20 +6,6 @@ is fixed so a trap can no longer happen, remove its entry.
 
 ## Storage
 
-### The bucket answers no CORS unless told to
-
-- **Symptom:** uploads fail in the browser, and the text tab stays empty, while every
-  server-side call and every test passes.
-- **Cause:** the page and the bucket are on different origins, so the presigned PUT and the
-  text fetch are cross-origin. RustFS answers no CORS by default.
-- **Avoid it by:** keeping `RUSTFS_CORS_ALLOWED_ORIGINS: "*"` in every compose file (the
-  signed URL is the credential, and neither request carries cookies). Every other provider
-  needs a CORS rule on the bucket itself; the README's "Object storage" section has one per
-  provider. The same files empty `RUSTFS_OBS_LOG_DIRECTORY`, which puts RustFS's log on
-  stdout.
-- **Where:** `docker-compose.yml`, `docker-compose.dev.yml`, `docker-compose.quickstart.yml`
-  · Tracked as: a test that the compose files set it (follow-up).
-
 ### Services other than RustFS refuse the SDK's defaults
 
 - **Symptom:** B2 or an older MinIO refuses uploads or deletes with a checksum error, or a
