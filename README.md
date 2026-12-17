@@ -493,7 +493,8 @@ docker run --rm engrafo-test
 
 `npm run check` runs codegen, Biome and `tsc --noEmit` across all three
 workspaces; `npm test` runs the suite against an in-memory Postgres. See
-[AGENTS.md](AGENTS.md) for how the pieces fit together.
+[the map](_agents/map.md) and [the domain model](_agents/domain-model.md) for how the
+pieces fit together.
 
 If the server starts with `Cannot reach Postgres`, check whether your Docker
 daemon is this machine:
