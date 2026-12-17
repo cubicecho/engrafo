@@ -204,15 +204,8 @@ services' bodiless 404 reaches the SDK as `Unknown`. At boot, once listening,
 `checkBuckets` heads both buckets and logs a `[storage]` line per failure naming
 the variable; it never stops the server.
 
-**The bucket has to answer CORS, and RustFS does not unless told to.** The page
-is on one port and the bucket on another, so the presigned PUT and the text
-fetch are cross-origin. Every compose file sets `RUSTFS_CORS_ALLOWED_ORIGINS:
-"*"` — the signed URL is the credential, and neither request carries cookies —
-and without it uploads fail in the browser while every server-side call still
-works, which is why no test here notices. Every other provider needs a CORS rule set on
-the bucket itself; the README's "Object storage" section has one per provider. The same files empty
-`RUSTFS_OBS_LOG_DIRECTORY`, which is what puts RustFS's log on stdout instead of
-in a file inside the container.
+**The bucket has to answer CORS, and RustFS does not unless told to.** Every compose
+file sets `RUSTFS_CORS_ALLOWED_ORIGINS: "*"`; see [traps](_agents/traps.md).
 
 **The pipeline is an in-process event, and that is deliberate.** There is no
 queue: `completeDocumentUpload` emits `document.uploaded` and returns.
@@ -273,13 +266,8 @@ one in hand, and runs before `pipeline.stop()` in `stopOnSignals`. A file whose
 bytes are already in the owner's archive, uploaded from the browser included,
 is removed without a copy being added: Paperless refuses duplicates too.
 
-**The OCR integration test only really runs in the image.** `ocr.test.ts` skips
-itself without ocrmypdf and ImageMagick, which a dev host usually lacks — so the
-Dockerfile's `test` stage installs both and CI runs the suite there. That stage
-is what caught the orientation model (`tesseract-ocr-osd`) missing from the
-runtime image: `--rotate-pages` and `--deskew` load it, it is packaged apart
-from the languages, and without it every OCR run fails with "Tesseract couldn't
-load any languages". Any new `apt` dependency belongs in both stages.
+**The OCR integration test only really runs in the image.** Any new `apt` dependency
+belongs in both Docker stages; see [traps](_agents/traps.md).
 
 **OCR being *enabled* and OCR being *available* are different questions.**
 `ocrEnabled()` reads the env var; `detectOcr()` asks whether `ocrmypdf` is on the
@@ -1046,14 +1034,8 @@ when a document is `uploaded` or `processing` and stop otherwise. There is no
 subscription: the pipeline runs inside the server process and says nothing until
 it is asked.
 
-**The browser is not in a secure context.** A self-hosted instance is reached
-over plain HTTP at a LAN address, and `http://nas.local:3004` is not a secure
-context — only HTTPS and `localhost` are. So `crypto.randomUUID`,
-`crypto.subtle`, `navigator.clipboard` and the rest are simply *undefined*
-there, and calling one throws `… is not a function` in the handler that reached
-for it. `clientId()` in `app/src/lib/id.ts` is the replacement for
-`crypto.randomUUID()`; anything else in that family needs the same treatment or
-a feature check. Dev never catches this, because Vite serves on `localhost`.
+**The browser is not in a secure context.** Use `clientId()` (`app/src/lib/id.ts`), not
+`crypto.randomUUID()`; see [traps](_agents/traps.md).
 
 **The chrome is cubeui's chrome.** `SidebarLayout` with a `Sidebar` in it, the
 palette from `app/cubeui-tokens.css`, and the registry's components for
@@ -1068,9 +1050,8 @@ and `content`. An icon-only button is a `Button` in an `icon*` size with an
 `aria-label` (it will not typecheck without one), and it shows a tooltip only
 when given a `hint`; a destructive one is a `ConfirmButton` whose description
 says what is lost. Forms are TanStack Form through `useAppForm` (`login.tsx`,
-and `rename-document-dialog.tsx`). A `form.SubmitButton` outside its `<form>`,
-as in a dialog's footer, submits by itself — do not give it an `onClick` that
-calls `handleSubmit()` too, or the form submits twice. Colours in app code are cubeui's token names — `foreground`,
+and `rename-document-dialog.tsx`). A `form.SubmitButton` in a dialog's footer takes
+no `onClick` ([traps](_agents/traps.md)). Colours in app code are cubeui's token names — `foreground`,
 `secondary`, `positive`, `warning`, `negative`, `info`, `hover`, `active` — and
 "muted" is an opacity (`text-foreground/60`), not a token; the shadcn alias
 names (`muted-foreground`, `destructive`, `accent`) appear only in vendored
@@ -1087,21 +1068,12 @@ sitting in a capped column. Adding a screen means a route in
 
 Three things about that shell that are easy to break:
 
-- **`h-svh`, and `min-h-0` all the way down.** `PageLayout` scrolls its own body
-  and pins its header, which only works if an ancestor has a real height. A flex
-  item's floor is its content, so every flex ancestor between the shell and the
-  page needs `min-h-0` or the body grows instead of scrolling and the header
-  quietly stops sticking.
+- **`h-svh`, and `min-h-0` all the way down** ([traps](_agents/traps.md)).
 - **Below `md` the sidebar is replaced by a bar, and the bar is 320px wide on a
   small phone.** It holds the two nav icons and sign-out and nothing else. The
   compact `ThemePicker` is in the sidebar's foot but not in the bar, because it
   does not fit; the `Narrow` story asserts the bar does not overflow.
-- **The theme is applied in `index.html`, not in React.** The inline script in
-  the document head sets the `dark` class before first paint. React mounts
-  *after* the first paint, so choosing the theme in a component is a white flash
-  on every load for anyone in dark mode. That script is cubeui's
-  `THEME_PRE_PAINT_SCRIPT` pasted in, and has to be re-pasted if
-  `ui/theme-picker` changes its storage keys.
+- **The theme is applied in `index.html`, not in React** ([traps](_agents/traps.md)).
 
 **The theme has three states, not two.** `system`, `light`, `dark` — a device
 preference, stored by cubeui under `cubeui-theme`, never on the account, which
@@ -1168,30 +1140,20 @@ registered twice: `viteFinal` in `main.ts` for the dev server, and again in
 **Accessibility failures are test failures.** `a11y: { test: 'error' }`.
 Collecting a report nobody reads is not a check.
 
-**Three vitest projects, and the order matters.** `node` (PGlite) and `dom`
-(jsdom) are `groupOrder: 0`; `storybook` (Chromium) is `groupOrder: 1`, so it
-runs last and alone. Run alongside the browser, PGlite loses — it builds a
-Postgres per test file, and the failure surfaces as a database `beforeEach`
-timing out, which is the wrong place to look. The storybook project also sets
-`fileParallelism: false`: parallel browser sessions drop their websocket partway
-through and the run dies with "browser connection was closed".
+**Three vitest projects, and the order matters.** `node` and `dom` run first, `storybook`
+last and alone; see [traps](_agents/traps.md).
 
 ## Code style
 
 - Biome, single quotes, 2-space indent, 120 columns, trailing commas. `npm run check` applies the safe fixes; CI runs `npx biome ci .`, which writes nothing.
-- `biome.json` is parsed as strict JSON here — **no comments in it**, or Biome
-  reports a confusing "nested root configuration" error.
+- No comments in `biome.json` ([traps](_agents/traps.md)).
 - `server/` and `db/` have no build step: Node 26 strips the types as it loads
   each file, with no flag. So **relative imports there carry an explicit `.ts`
   extension**, and the same Node major runs in dev, CI and the image
   (`node:26-slim`). `app/` is
   bundled by Vite and omits it.
-- **Never add `--preserve-symlinks`.** It resolves `@cubicecho/engrafo-db` to its
-  path inside `node_modules`, and Node refuses to strip types from anything
-  under there.
-- `import './core/preflight.ts';` stays first in `server/src/index.ts`, separated by a
-  blank line so Biome's import sorting leaves it there. It has to run before
-  `@cubicecho/engrafo-db` is imported.
+- Never add `--preserve-symlinks`, and keep `import './core/preflight.ts';` first in
+  `server/src/index.ts` ([traps](_agents/traps.md)).
 - Comments explain *why*. The code already says what.
 
 ## Generated output
