@@ -135,4 +135,4 @@ Not edited by hand.
 | Self-hosted instances | `vantreeseba/engrafo` on Docker Hub, the primary registry every compose file and the README name; the same build is pushed to `ghcr.io/cubicecho/engrafo` as a copy nothing points at | `.github/workflows/release.yml`: semantic-release on `main`, then the image |
 | `docker-compose.quickstart.yml` | Read from its raw URL on `main` and pasted into Portainer and TrueNAS. Its header comments are the install instructions; it pulls `:latest` and never has a `build:` key | A push to `main` |
 | The project site | GitHub Pages, from `site/` | `.github/workflows/pages.yml`, on a push to `main` touching `site/` |
-| CI | GitHub Actions: `check` (codegen, Biome, tsc, tests), and `image` (builds the image and runs the Dockerfile's `test` stage, with OCR installed) | `.github/workflows/ci.yml`, on every pull request |
+| CI | GitHub Actions: `check` (codegen, Biome, tsc, tests), and `image` (builds the image and runs the Dockerfile's `test` stage, with OCR installed) | `.github/workflows/ci.yml`, on every pull request and every push to `main` |

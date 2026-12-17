@@ -133,7 +133,7 @@ same archive again finishes it, since a document already filed is skipped by che
 | Invariant | Enforced by |
 |---|---|
 | The system shall scope every generated read to the caller's rows. | `server/src/graphql/tenancy.ts::scope`. Tests: `server/src/__tests__/graphql/tenancy.test.ts` (fails when a table has no entry) |
-| The system shall never answer FORBIDDEN for a row the caller does not own; it answers NOT_FOUND. | `server/src/documents/resolvers.ts::loadOwned`. FORBIDDEN is only for an instance setting (`server/src/sso/resolvers.ts`) |
+| The system shall never answer FORBIDDEN for a row the caller does not own; it answers NOT_FOUND. | `server/src/documents/resolvers.ts::loadOwned`. FORBIDDEN is only for an instance setting (`server/src/sso/resolvers.ts`, `server/src/vision/resolvers.ts`) |
 | The system shall never give two filed things in one folder the same name, ignoring case. | `uq_documents_user_folder_title` in `db/src/models/documents.ts` and `uq_folders_user_parent_name` in `db/src/models/folders.ts`. `server/src/folders/names.ts::assertNameFree` checks across the two tables, under `server/src/folders/names.ts::lockNames` |
 | When a document is completed, the system shall check that the stored object's size matches what was declared. | `server/src/documents/create.ts::completePendingDocument` |
 | If a document is already past `pending_upload`, then completing it again shall change nothing. | `server/src/documents/create.ts::completePendingDocument` |
