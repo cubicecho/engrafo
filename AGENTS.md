@@ -119,7 +119,7 @@ engrafo/
 │       ├── wait.ts          # waitForDatabase: boot does not race Postgres
 │       ├── ssl.ts           # requiresSsl: TLS only for an address that could leave the LAN
 │       └── index.ts         # The DB type, the singleton, closeDatabase
-├── .agents/mvp-plan.md      # The plan this repo was built from
+├── _agents/mvp-plan.md      # The plan this repo was built from
 ├── Dockerfile               # node:26-slim + ocrmypdf/tesseract/ghostscript; `test` stage runs the suite
 ├── docker-compose.dev.yml   # Postgres + RustFS for development
 ├── docker-compose.yml       # The whole stack, built from this checkout
