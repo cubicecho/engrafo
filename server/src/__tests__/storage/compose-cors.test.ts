@@ -11,7 +11,8 @@ import { parse } from 'yaml';
 // per provider.
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..');
-const RUSTFS_IMAGE = 'rustfs/rustfs';
+/** RustFS's image under any registry, with a tag, a digest or neither. `rustfs/rc` is its client. */
+const RUSTFS_IMAGE = /^(?:[^/]+\/)*rustfs\/rustfs(?:[:@]|$)/;
 
 interface ComposeService {
   image?: string;
@@ -40,6 +41,16 @@ function composeFiles(): string[] {
 }
 
 /**
+ * Tells RustFS's own image from any other.
+ *
+ * @param image - A service's `image`, absent when it is built here.
+ * @returns Whether the service runs RustFS.
+ */
+function isRustfsImage(image: string | undefined): boolean {
+  return image !== undefined && RUSTFS_IMAGE.test(image);
+}
+
+/**
  * The RustFS services a compose file runs.
  *
  * @param file - A compose file's name at the repo root.
@@ -48,7 +59,7 @@ function composeFiles(): string[] {
 function rustfsServices(file: string): RustfsService[] {
   const compose: ComposeFile = parse(readFileSync(path.join(REPO_ROOT, file), 'utf8'));
   return Object.entries(compose.services ?? {})
-    .filter(([, service]) => service.image?.startsWith(`${RUSTFS_IMAGE}:`) ?? false)
+    .filter(([, service]) => isRustfsImage(service.image))
     .map(([name, service]) => ({ file, name, environment: service.environment }));
 }
 
@@ -76,5 +87,20 @@ describe('compose files and RustFS CORS', () => {
 
   it.each(services)('$file: $name sets RUSTFS_CORS_ALLOWED_ORIGINS to "*"', ({ environment }) => {
     expect(environmentValue(environment, 'RUSTFS_CORS_ALLOWED_ORIGINS')).toBe('*');
+  });
+});
+
+describe('isRustfsImage', () => {
+  it.each([
+    { image: 'rustfs/rustfs', expected: true },
+    { image: 'rustfs/rustfs:latest', expected: true },
+    { image: 'rustfs/rustfs@sha256:0a1b', expected: true },
+    { image: 'docker.io/rustfs/rustfs:latest', expected: true },
+    { image: 'localhost:5000/rustfs/rustfs', expected: true },
+    { image: 'rustfs/rc:latest', expected: false },
+    { image: 'rustfs/rustfs-operator:latest', expected: false },
+    { image: undefined, expected: false },
+  ])('answers $expected for $image', ({ image, expected }) => {
+    expect(isRustfsImage(image)).toBe(expected);
   });
 });
