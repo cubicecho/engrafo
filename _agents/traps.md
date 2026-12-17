@@ -35,16 +35,6 @@ is fixed so a trap can no longer happen, remove its entry.
 
 ## Server code
 
-### A new read of `documents` shows trashed documents
-
-- **Symptom:** a document the user deleted still appears in a list, a count or a search.
-- **Cause:** only generated reads are filtered by the `documents` scope. A hand-written read
-  sees trashed rows unless it says otherwise.
-- **Avoid it by:** adding `notTrashed()` to every new query on `documents`, and to any query
-  that reaches documents through a join or a subquery.
-- **Where:** `server/src/trash/trash.ts::notTrashed` · Tracked as: a lint or test that
-  every read of `documents` uses it (follow-up).
-
 ### Passages are not scoped by tenancy
 
 - **Symptom:** a new read of passages returns other users' text.

@@ -139,7 +139,7 @@ same archive again finishes it, since a document already filed is skipped by che
 | If a document is already past `pending_upload`, then completing it again shall change nothing. | `server/src/documents/create.ts::completePendingDocument` |
 | If a step fails, then the system shall record the failure on the step and the document and stop the run, never throw. | `server/src/pipeline/runner.ts::createPipeline` |
 | The system shall never overwrite a document date or receipt the user set. | `server/src/pipeline/steps/metadata.ts::metadataPatch` |
-| The system shall leave a trashed document out of every read but the trash's. | `server/src/graphql/tenancy.ts::scope` for generated reads. `server/src/trash/trash.ts::notTrashed` in each hand-written read. Nothing checks that a new read uses it ([traps](traps.md)) |
+| The system shall leave a trashed document out of every read but the trash's. | `server/src/graphql/tenancy.ts::scope` for generated reads. `server/src/trash/trash.ts::notTrashed` in each hand-written read. `server/src/__tests__/trash/reads.test.ts` fails on a read that reaches neither it nor `documents.deletedAt` and is not in its `ALLOWED` table |
 | The system shall match duplicates only within one user's documents. | `server/src/documents/duplicates.ts` |
 | The system shall let `/mcp` read only folders shared by the key's owner, and their subfolders. | `server/src/mcp/access.ts::loadMcpAccess`, read afresh on every tool call. Tests: `server/src/__tests__/mcp/endpoint.test.ts` |
 | The system shall never merge documents without a person asking. | `server/src/merge/merge.ts::mergeDocuments` is reached only from the `mergeDocuments` mutation |
