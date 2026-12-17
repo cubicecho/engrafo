@@ -15,6 +15,18 @@ folders, drawn as a tree in the sidebar, and a folder the user shares is
 readable by an MCP client at `/mcp`. There is no tagging, no correspondents, no mail
 ingestion. Those are what Paperless is for.
 
+## Project notes
+
+- [Vision](_agents/vision.md): what this is for, and what it won't do.
+- [Domain model](_agents/domain-model.md): concepts, actors, invariants, glossary.
+- [Map](_agents/map.md): where things are, and where it runs.
+- [Decisions](_agents/decisions/): why things are the way they are.
+- [Conventions](_agents/conventions.md): where this project differs from the shared
+  coding standards. These override them.
+- [Traps](_agents/traps.md): read before changing storage, OCR and the Docker image,
+  reads of `documents` or passages, boot, the test setup, or the app shell.
+- [Ledger](_agents/coding-standards-todos.md): open findings from the standards pass.
+
 ## Tech Stack
 
 | Layer    | Technology                                                    |
@@ -289,8 +301,8 @@ page(s) N]` for them, so taken alone it gives a born-digital PDF no text at
 all. When the sidecar has that marker the ocr step reads the archive with
 `pdftotext` instead, which has every page's text layer, the PDF's own and the
 recognised one. When OCR does not run (not asked for, or unavailable), the
-`pdf-text` step reads the original the same way. It is last in `STEPS` so a
-document mid-pipeline at upgrade gets it at a new position. `pdftotext` is
+`pdf-text` step reads the original the same way. It sits after `ocr` in `STEPS`,
+not beside `text`, so a document mid-pipeline at that upgrade got it at a new position. `pdftotext` is
 `poppler-utils`, in both Docker stages, and `detectPdfText()` asks for it at
 boot like `detectOcr()`.
 
