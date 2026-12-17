@@ -1047,8 +1047,12 @@ when a document is `uploaded` or `processing` and stop otherwise. There is no
 subscription: the pipeline runs inside the server process and says nothing until
 it is asked.
 
-**The browser is not in a secure context.** Use `clientId()` (`app/src/lib/id.ts`), not
-`crypto.randomUUID()`; see [traps](_agents/traps.md).
+**The browser is not in a secure context.** A LAN address over plain HTTP is not
+one, so `crypto.randomUUID`, `crypto.subtle` and `navigator.clipboard` are undefined
+there, while dev on `localhost` has them. Use `clientId()` (`app/src/lib/id.ts`), not
+`crypto.randomUUID()`, and feature-check the rest in `lib/`. Biome's
+`noJsRestrictedProperties` (an override in `biome.json`) refuses all three in `app/`
+outside `id.ts`. It is a nursery rule, so a Biome upgrade may rename it.
 
 **The chrome is cubeui's chrome.** `SidebarLayout` with a `Sidebar` in it, the
 palette from `app/cubeui-tokens.css`, and the registry's components for

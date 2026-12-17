@@ -114,18 +114,6 @@ is fixed so a trap can no longer happen, remove its entry.
 
 ## App
 
-### Browser crypto and clipboard are undefined on a LAN address
-
-- **Symptom:** `… is not a function` in a click handler on a self-hosted instance, never in
-  dev.
-- **Cause:** `http://nas.local:3004` is not a secure context (only HTTPS and `localhost`
-  are), so `crypto.randomUUID`, `crypto.subtle`, `navigator.clipboard` and the rest are
-  undefined. Vite serves dev on `localhost`, which is.
-- **Avoid it by:** using `clientId()` instead of `crypto.randomUUID()`, and a feature check
-  for anything else in that family.
-- **Where:** `app/src/lib/id.ts::clientId` · Tracked as: a Biome rule banning them in
-  `app/` (follow-up).
-
 ### A form submits twice from a dialog footer
 
 - **Symptom:** a dialog's Save runs its mutation twice.
