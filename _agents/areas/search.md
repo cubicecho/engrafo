@@ -43,8 +43,8 @@ string beside `q` (`lib/search-filters.ts`) and always draws them.
 `documents` under the same `filterConditions`, for the caller's `user_id` and leaving out
 `pending_upload` rows, newest by `documentDate` first (`nulls last`), then by `createdAt`.
 There is nothing to rank, so nothing is embedded and no passage is read. It pages by
-offset, asking for one row more than `first` to answer `hasMore` without a count; a cursor
-over a nullable date is case-by-case work that a personal archive's size does not pay for.
+offset, asking for one row more than `first` to answer `hasMore` without a count
+([0020](../decisions/0020-browse-pages-by-offset.md)).
 An empty filter is allowed and is the whole archive a page at a time, but the app asks
 only once something is narrowed: with filters and no `q` the documents page draws
 `FilteredDocuments` in place of the upload panel, and "Show more" appends the next page

@@ -83,10 +83,8 @@ passage is embedded under `Order 1234 › Items`. HTML comes to the text step ra
 step of its own because a new step puts every finished document back through the pipeline
 at upgrade. file-type does not know HTML, so the claim is taken (`hasNoMagicBytes`); XHTML
 opening with `<?xml` sniffs as `application/xml`, which is read as HTML only when the
-upload said HTML. **The preview card never frames it** (`NOT_PREVIEWABLE`): the presigned
-URL is the bucket's origin, but nothing stops a self-hoster serving the bucket from the
-app's origin behind one proxy, and even a fully sandboxed frame still fetches the page's
-remote images and pixels. The text card shows what the page said, and downloads are
+upload said HTML. **The preview card never frames it** (`NOT_PREVIEWABLE`;
+[0018](../decisions/0018-html-upload-never-framed.md)). The text card shows what the page said, and downloads are
 `attachment`.
 
 ## WebP, GIF and a see-through PNG reach OCR as an opaque PNG

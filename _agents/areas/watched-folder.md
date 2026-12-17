@@ -5,11 +5,10 @@ How files dropped on a share are filed into one account: `server/src/watch/`.
 ## The watched folder files into one account, and deletes nothing it has not stored
 
 `WATCH_DIR` turns it on; `WATCH_OWNER` names the account by email, and the folder is per
-instance, not per user, because a scanner's share has no idea who is standing at the
-scanner. The owner is looked up on every pass, so a missing `WATCH_OWNER` or an address
+instance, not per user ([0017](../decisions/0017-watched-folder-polls-for-one-account.md)). The owner is looked up on every pass, so a missing `WATCH_OWNER` or an address
 with no account is a `[watch]` line said once and no filing, never a crash, and setting it
 before the first sign-in works. `watch/watcher.ts` polls (`WATCH_POLL_SECONDS`) instead of
-`fs.watch`, which sees nothing an SMB client or a bind mount writes, and takes a file only
+`fs.watch` ([0017](../decisions/0017-watched-folder-polls-for-one-account.md)), and takes a file only
 once its size and mtime have held for `WATCH_STABLE_SECONDS`. Subdirectories are folders,
 found ignoring case or made under `lockNames`; a directory name that breaks the folder
 name rule, or is a document's, leaves its files alone. A title clash is numbered, as an

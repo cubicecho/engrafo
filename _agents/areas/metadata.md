@@ -62,8 +62,7 @@ total line's code or unambiguous symbol, else the one currency the text names; a
 ## The receipts export is a query, not a route
 
 `receiptsCsv(from, to, folderId)` returns the CSV text and the app saves it
-(`downloadBlob`), because a session is a bearer token and a plain link would arrive signed
-out. A receipt is a document with a vendor or a total; a range filters by `documentDate`,
+(`downloadBlob`) ([0019](../decisions/0019-receipts-export-is-a-query.md)). A receipt is a document with a vendor or a total; a range filters by `documentDate`,
 inclusive, so an undated receipt is only in an export with no range; a folder takes
 everything inside it. Cells go through `csvCell`, which quotes and defuses a leading `=`,
 `+`, `-` or `@` (CSV injection), except the total.
