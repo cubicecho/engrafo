@@ -65,33 +65,7 @@ docker build --target test -t engrafo-test . && docker run --rm engrafo-test   #
 
 `npm run check` is the gate. Run it before saying a change is done.
 
-## How the API is built
-
-**The GraphQL schema is generated from the Drizzle schema.** There are no
-hand-written CRUD resolvers: `buildSchema(db, config)` from
-`@vantreeseba/drizzle-graphql` produces queries, filters, aggregates and relation
-fields for every table in `db/src/relations.ts`. Adding a column is all it takes
-to expose it.
-
-- **`relations.ts`, not `schema.ts`, is what the library reads.** A table with no
-  entry there gets no relation fields.
-- **Every generated write is off.** `features` in `tenancy.ts` disables insert,
-  update, updateMany and delete, because every write here is a step in a
-  lifecycle — a document without an object in the bucket is not a document. That
-  leaves the generated schema with no `Mutation` type at all, so
-  `withMutationRoot` in `graphql/build-schema.ts` adds an empty one before the SDL
-  extensions can extend it.
-- **Only what CRUD cannot express gets a resolver.** Those live in
-  each concept's `resolvers.ts` (`server/src/auth/`, `server/src/documents/`) and are applied by `graphql/build-schema.ts` in order.
-- **Ids are `UUID`, not `ID`.** The generated scalar, and what hand-written SDL
-  has to declare too, or a variable will not typecheck against it.
-
 ## Rules that carry weight
-
-**Every table needs a `scope` entry.** `server/src/graphql/tenancy.ts` maps each table to
-a `RowScope` that is ANDed into the SQL of every generated read. A table missing
-from `scope` is visible across tenants, and nothing else in the code will say so.
-`tenancy.test.ts` fails when you forget — do not delete the test to make it pass.
 
 **A document is created before its bytes exist.** `createDocumentUpload` inserts
 a `pending_upload` row and returns a presigned PUT; the browser uploads straight
@@ -881,13 +855,6 @@ and `stopOnSignals` stops beside the watcher. The app's Trash page lists `trash 
 archive query); the nav row's badge is `trash { count }`, refetched by name (`TRASH_QUERY_NAMES`)
 after every delete, restore and purge rather than polled.
 
-**Report `NOT_FOUND`, never `FORBIDDEN`.** "You may not touch this" confirms the
-row exists, which is itself something the caller is not entitled to know.
-`loadOwned` in `documents/resolvers.ts` returns `NOT_FOUND` for an id that is not
-a UUID, too. `FORBIDDEN` is only for an instance-level setting the caller may not
-change (`pairSso`, `unpairSso`, the vision settings), where there is no row to hide.
-Why: [0006](_agents/decisions/0006-not-found-never-forbidden.md).
-
 **A duplicate is a warning, matched only within one user's documents.**
 `documentDuplicates(ids)` in `documents/duplicates.ts` answers, for each of the
 caller's documents asked about, the caller's others with the same
@@ -1004,37 +971,6 @@ admin exists; the migration made the oldest existing account the admin. The admi
 pairs and unpairs in Settings → Sign-in. While there are no accounts at all, anyone
 may pair from the login page's "Set up sign-in" tab, within the setup window, so
 whoever installs Engrafo can set sign-in up before there is an admin to ask.
-
-**The app is built in one place and booted in another.** `createApp(deps)` in
-`http/app.ts` returns the Express app with everything it needs handed to it and
-nothing listening; `index.ts` is the only file that opens a port, a connection
-or a signal handler. That split is what lets `http/app.test.ts` run the real
-app on a random port. There is no CORS: the server serves its own client, so
-the API is same-origin, and Yoga's default of answering every origin is turned
-off in `graphql/handler.ts`.
-
-**Boot waits, shutdown drains.** `waitForDatabase` runs before `migrate`, so a
-compose stack whose Postgres is still starting does not crash-loop the server.
-On SIGTERM or SIGINT, `stopOnSignals` stops accepting connections, waits for
-the watched folder to put down the file it is filing, calls
-`pipeline.stop()` — new runs resolve without starting, and a step cut off
-mid-run is not recorded as failed, so `resume()` picks it up on the next boot —
-then closes the database. `/healthz` answers 503 while the database is
-unreachable, which is what the image's healthcheck reads.
-
-**Tunables have names, and `process.env` has three readers.** A number or a
-default lives in a `<CONCEPT>_DEFAULTS` object in `core/defaults.ts` (or
-`db/src/defaults.ts`) with its unit in the field name; `core/config.ts` reads
-the environment and falls back to them. Only config, preflight and the db
-package read `process.env`. Errors the API answers with come from
-`core/errors.ts`, and tests compare against `ErrorCode`, not a string.
-
-**Every log line says where it came from.** `[server]`, `[db]`, `[storage]`, `[auth]`, `[sso]`, `[trash]`,
-`[pipeline]`, `[ocr]`, `[vision]`, `[watch]`, `[backup]`, `[merge-suggestions]`, `[preflight]`. No emoji.
-
-**`UNAUTHENTICATED` means the session expired.** The client drops its token on it
-and redirects to `/login`. A bad magic link is `BAD_USER_INPUT` — it must not
-sign anyone out.
 
 **An empty state means the server said "none", never that we failed to ask.**
 `LoadState` takes the failure rung before the empty one, and `queryLike()` in
