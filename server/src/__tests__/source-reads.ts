@@ -6,12 +6,18 @@ import { parseSync } from 'oxc-parser';
 // about the trash. Generated reads are scoped by `tenancy.ts`; these are not, and a read that
 // forgets `notTrashed()` shows the user a document they deleted, with nothing else to say so.
 
-/** The module `documents` is imported from. */
-const SCHEMA_MODULE = '@cubicecho/engrafo-db/schema';
+/** The modules that export the tables: the schema, and the package root that re-exports it. */
+const SCHEMA_MODULES = new Set<unknown>(['@cubicecho/engrafo-db/schema', '@cubicecho/engrafo-db']);
+/** The package root's export that holds every table. */
+const SCHEMA_EXPORT = 'schema';
 const DOCUMENTS = 'documents';
 const DELETED_AT = 'deletedAt';
 /** Query-builder calls that take the table they read as their first argument. */
-const READ_METHODS = new Set(['from', 'innerJoin', 'leftJoin', 'rightJoin', 'fullJoin']);
+const READ_METHODS = new Set(['from', 'innerJoin', 'leftJoin', 'rightJoin', 'fullJoin', 'crossJoin', '$count']);
+/** The query-builder call that takes a read's condition. */
+const WHERE = 'where';
+/** The property of a database that holds its relational queries. */
+const QUERY = 'query';
 /** The tag of drizzle's raw SQL templates. */
 const SQL_TAG = 'sql';
 const FUNCTION_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
@@ -29,6 +35,14 @@ interface SourceFile {
   text: string;
   program: AstNode;
   parents: Map<AstNode, AstNode>;
+}
+
+/** The names a file reaches the schema's tables by. */
+interface SchemaNames {
+  /** Local names of the `documents` table itself. */
+  tables: Set<string>;
+  /** Local names of an object holding every table. */
+  namespaces: Set<string>;
 }
 
 /** Where a name was declared, and the node whose conditions it stands for. */
@@ -103,6 +117,17 @@ function identifierName(value: unknown): string | undefined {
 }
 
 /**
+ * The property a node reads by name.
+ *
+ * @param node - Any node.
+ * @returns `x` for `a.x`, or undefined for `a[x]` and anything else.
+ */
+function memberName(node: AstNode): string | undefined {
+  const isNamedMember = node.type === 'MemberExpression' && !node.computed;
+  return isNamedMember ? identifierName(node.property) : undefined;
+}
+
+/**
  * Parses a file and records each node's parent.
  *
  * @param filePath - The file's path, which also tells oxc the language.
@@ -111,7 +136,8 @@ function identifierName(value: unknown): string | undefined {
  */
 function parseSource(filePath: string, text: string): SourceFile {
   const { program, errors } = parseSync(filePath, text);
-  if (errors.length > 0 || !isNode(program)) {
+  const isUnparsed = errors.length > 0 || !isNode(program);
+  if (isUnparsed) {
     throw new Error(`${filePath} does not parse: ${errors.map((error) => error.message).join('; ')}`);
   }
   const parents = new Map<AstNode, AstNode>();
@@ -160,34 +186,80 @@ function ancestors(file: SourceFile, node: AstNode): AstNode[] {
 }
 
 /**
- * The local name a file gives the schema's `documents` table.
+ * The names a file's imports give the `documents` table and the objects that hold it.
  *
  * @param file - A parsed file.
- * @returns The name, or undefined when the file does not import the table.
+ * @returns The names, both sets empty when the file imports neither.
  */
-function documentsBinding(file: SourceFile): string | undefined {
+function schemaNames(file: SourceFile): SchemaNames {
+  const names: SchemaNames = { tables: new Set(), namespaces: new Set() };
   for (const statement of children(file.program)) {
     const isSchemaImport = statement.type === 'ImportDeclaration' && isSchemaSource(statement.source);
     if (!isSchemaImport) {
       continue;
     }
     for (const specifier of children(statement)) {
-      if (specifier.type === 'ImportSpecifier' && identifierName(specifier.imported) === DOCUMENTS) {
-        return identifierName(specifier.local);
+      const local = identifierName(specifier.local);
+      if (local === undefined) {
+        continue;
+      }
+      const imported = identifierName(specifier.imported);
+      const isNamespace = specifier.type === 'ImportNamespaceSpecifier' || imported === SCHEMA_EXPORT;
+      if (isNamespace) {
+        names.namespaces.add(local);
+      }
+      if (imported === DOCUMENTS) {
+        names.tables.add(local);
       }
     }
   }
-  return undefined;
+  return names;
 }
 
 /**
- * Whether an import's source is the schema module.
+ * Whether an import's source is a module that exports the tables.
  *
  * @param source - The import's `source` field.
- * @returns True for `@cubicecho/engrafo-db/schema`.
+ * @returns True for the db package's root and its `/schema`.
  */
 function isSchemaSource(source: unknown): boolean {
-  return isNode(source) && source.value === SCHEMA_MODULE;
+  return isNode(source) && SCHEMA_MODULES.has(source.value);
+}
+
+/**
+ * Whether a node is an object holding every table.
+ *
+ * @param names - The file's names for the schema.
+ * @param node - A field of a node.
+ * @returns True for an imported namespace, and for the `schema` of one.
+ */
+function isSchemaNamespace(names: SchemaNames, node: unknown): boolean {
+  if (!isNode(node)) {
+    return false;
+  }
+  const name = identifierName(node);
+  if (name !== undefined) {
+    return names.namespaces.has(name);
+  }
+  return memberName(node) === SCHEMA_EXPORT && isSchemaNamespace(names, node.object);
+}
+
+/**
+ * Whether a node is the `documents` table.
+ *
+ * @param names - The file's names for the schema.
+ * @param node - A field of a node.
+ * @returns True for the imported table, and for `documents` read off a schema namespace.
+ */
+function isDocumentsTable(names: SchemaNames, node: unknown): boolean {
+  if (!isNode(node)) {
+    return false;
+  }
+  const name = identifierName(node);
+  if (name !== undefined) {
+    return names.tables.has(name);
+  }
+  return memberName(node) === DOCUMENTS && isSchemaNamespace(names, node.object);
 }
 
 /**
@@ -211,7 +283,8 @@ function declarationIn(
     if (!isNode(declared)) {
       continue;
     }
-    if (declared.type === 'FunctionDeclaration' && identifierName(declared.id) === name) {
+    const isNamedFunction = declared.type === 'FunctionDeclaration' && identifierName(declared.id) === name;
+    if (isNamedFunction) {
       return { file, node: declared };
     }
     if (declared.type === 'VariableDeclaration') {
@@ -287,7 +360,8 @@ function resolve(file: SourceFile, reference: AstNode, project: SourceProject): 
     return null;
   }
   for (const scope of ancestors(file, reference)) {
-    if (FUNCTION_TYPES.has(scope.type) && bindsParameter(scope, name)) {
+    const isParameter = FUNCTION_TYPES.has(scope.type) && bindsParameter(scope, name);
+    if (isParameter) {
       return null;
     }
     const statements = Array.isArray(scope.body) ? scope.body.filter(isNode) : [];
@@ -301,12 +375,12 @@ function resolve(file: SourceFile, reference: AstNode, project: SourceProject): 
 
 /**
  * Whether an identifier may stand for a condition, so is worth following to its declaration.
+ * In `doc.id`, `doc` is data: following it to the call that made it would pass a read on
+ * whatever that call does.
  *
  * @param file - The file it is in.
  * @param node - An `Identifier`.
- * @returns False for a property name (`x` in `a.x`), an object key (`{ x: 1 }`) and an object
- *   whose property is read (`a` in `a.x`): `doc.id` is data, and following `doc` to the call
- *   that made it would pass a read on whatever that call does.
+ * @returns False for both names in `a.x` and for an object key (`{ x: 1 }`).
  */
 function mayBeCondition(file: SourceFile, node: AstNode): boolean {
   const parent = file.parents.get(node);
@@ -332,26 +406,24 @@ function reachesDeletedAt(
   project: SourceProject,
   visited: Set<AstNode> = new Set(),
 ): boolean {
-  const documents = documentsBinding(file);
+  const names = schemaNames(file);
   let reached = false;
   walk(condition, (node) => {
     if (reached) {
       return;
     }
-    const namesColumn =
-      node.type === 'MemberExpression' &&
-      !node.computed &&
-      identifierName(node.property) === DELETED_AT &&
-      identifierName(node.object) === documents;
+    const namesColumn = memberName(node) === DELETED_AT && isDocumentsTable(names, node.object);
     if (namesColumn) {
       reached = true;
       return;
     }
-    if (node.type !== 'Identifier' || !mayBeCondition(file, node)) {
+    const isFollowed = node.type === 'Identifier' && mayBeCondition(file, node);
+    if (!isFollowed) {
       return;
     }
     const declaration = resolve(file, node, project);
-    if (declaration && !visited.has(declaration.node)) {
+    const isUnsearched = declaration !== null && !visited.has(declaration.node);
+    if (isUnsearched) {
       visited.add(declaration.node);
       reached = reachesDeletedAt(declaration.file, declaration.node, project, visited);
     }
@@ -375,11 +447,14 @@ function chainConditions(file: SourceFile, read: AstNode, ownConditions: AstNode
     const member = file.parents.get(call);
     const next = member ? file.parents.get(member) : undefined;
     const continuesChain =
-      member?.type === 'MemberExpression' && member.object === call && next?.type === 'CallExpression';
-    if (!continuesChain || next?.callee !== member) {
+      member?.type === 'MemberExpression' &&
+      member.object === call &&
+      next?.type === 'CallExpression' &&
+      next.callee === member;
+    if (!continuesChain) {
       return conditions;
     }
-    if (identifierName(member.property) === 'where') {
+    if (memberName(member) === WHERE) {
       conditions.push(...children(next).filter((node) => node !== member));
     }
     call = next;
@@ -400,10 +475,8 @@ function enclosingFunctionName(file: SourceFile, node: AstNode): string | null {
       continue;
     }
     const holder = file.parents.get(scope);
-    const name =
-      identifierName(scope.id) ??
-      (holder?.type === 'VariableDeclarator' ? identifierName(holder.id) : undefined) ??
-      (holder?.type === 'Property' || holder?.type === 'MethodDefinition' ? identifierName(holder.key) : undefined);
+    // A variable names its function in `id`, a property or a method in `key`.
+    const name = identifierName(scope.id) ?? identifierName(holder?.id) ?? identifierName(holder?.key);
     if (name !== undefined) {
       return name;
     }
@@ -426,19 +499,53 @@ function readStart(read: AstNode): number {
 /**
  * What else a raw SQL template interpolates, when it names the table.
  *
+ * @param names - The file's names for the schema.
  * @param node - Any node.
- * @param documents - The file's name for the table.
  * @returns The other expressions of a `sql` template holding `${documents}`, or undefined for
  *   anything else. `${documents.id}` names a column, so it does not count.
  */
-function sqlReadConditions(node: AstNode, documents: string): AstNode[] | undefined {
+function sqlReadConditions(names: SchemaNames, node: AstNode): AstNode[] | undefined {
   const isSqlTemplate = node.type === 'TaggedTemplateExpression' && identifierName(node.tag) === SQL_TAG;
-  if (!isSqlTemplate || !isNode(node.quasi)) {
+  const quasi = isSqlTemplate ? node.quasi : undefined;
+  if (!isNode(quasi)) {
     return undefined;
   }
-  const expressions = children(node.quasi).filter((child) => child.type !== 'TemplateElement');
-  const conditions = expressions.filter((expression) => identifierName(expression) !== documents);
+  const expressions = children(quasi).filter((child) => child.type !== 'TemplateElement');
+  const conditions = expressions.filter((expression) => !isDocumentsTable(names, expression));
   return conditions.length < expressions.length ? conditions : undefined;
+}
+
+/**
+ * Whether a node is a database's relational query on the table, whatever the file imports.
+ *
+ * @param node - The object a method is called on.
+ * @returns True for `db.query.documents`.
+ */
+function isRelationalTarget(node: unknown): boolean {
+  return isNode(node) && memberName(node) === DOCUMENTS && isNode(node.object) && memberName(node.object) === QUERY;
+}
+
+/**
+ * The conditions a call carries itself, when it reads the table.
+ *
+ * @param names - The file's names for the schema.
+ * @param node - Any node.
+ * @returns A builder call's arguments after the table, or all of a relational query's, or
+ *   undefined when the node is not a call that reads `documents`.
+ */
+function callReadConditions(names: SchemaNames, node: AstNode): AstNode[] | undefined {
+  const { callee } = node;
+  const isCall = node.type === 'CallExpression' && isNode(callee);
+  if (!isCall) {
+    return undefined;
+  }
+  const args = children(node).filter((child) => child !== callee);
+  const method = memberName(callee);
+  const isBuilderRead = method !== undefined && READ_METHODS.has(method) && isDocumentsTable(names, args[0]);
+  if (isBuilderRead) {
+    return args.slice(1);
+  }
+  return isRelationalTarget(callee.object) ? args : undefined;
 }
 
 /**
@@ -450,45 +557,20 @@ function sqlReadConditions(node: AstNode, documents: string): AstNode[] | undefi
  */
 export function documentsReads(project: SourceProject, filePath: string): DocumentsRead[] {
   const file = project.load(filePath);
-  const documents = documentsBinding(file);
-  if (documents === undefined) {
-    return [];
-  }
+  const names = schemaNames(file);
   const reads: DocumentsRead[] = [];
-  const record = (read: AstNode, ownConditions: AstNode[]) => {
-    const conditions = chainConditions(file, read, ownConditions);
+  walk(file.program, (node) => {
+    const ownConditions = sqlReadConditions(names, node) ?? callReadConditions(names, node);
+    if (!ownConditions) {
+      return;
+    }
+    const conditions = chainConditions(file, node, ownConditions);
     reads.push({
       file: filePath,
-      line: file.text.slice(0, readStart(read)).split('\n').length,
-      inFunction: enclosingFunctionName(file, read),
+      line: file.text.slice(0, readStart(node)).split('\n').length,
+      inFunction: enclosingFunctionName(file, node),
       decidesTrash: conditions.some((condition) => reachesDeletedAt(file, condition, project)),
     });
-  };
-  walk(file.program, (node) => {
-    const sqlConditions = sqlReadConditions(node, documents);
-    if (sqlConditions) {
-      record(node, sqlConditions);
-      return;
-    }
-    if (node.type !== 'CallExpression' || !isNode(node.callee) || node.callee.type !== 'MemberExpression') {
-      return;
-    }
-    const args = children(node).filter((child) => child !== node.callee);
-    const method = identifierName(node.callee.property);
-    const isBuilderRead = method !== undefined && READ_METHODS.has(method) && identifierName(args[0]) === documents;
-    if (isBuilderRead) {
-      record(node, args.slice(1));
-    }
-    const target = node.callee.object;
-    const isRelationalRead =
-      isNode(target) &&
-      target.type === 'MemberExpression' &&
-      identifierName(target.property) === DOCUMENTS &&
-      isNode(target.object) &&
-      identifierName(target.object.property) === 'query';
-    if (isRelationalRead) {
-      record(node, args);
-    }
   });
   return reads;
 }
