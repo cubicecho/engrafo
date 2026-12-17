@@ -19,30 +19,7 @@ queries — the client's job), F5 (CI `postgres` and `boot` jobs), F6 (`USER nod
 
 ## Conventions
 
-The canonical way this codebase does things. New code and refactors follow these.
-
-- Missing lookups and failures: thrown `GraphQLError` with `extensions.code`; a row the caller
-  doesn't own is `NOT_FOUND`
-- Input validation: zod, in the resolver, before anything is read
-- Dependencies are injected (storage, pipeline, events); no `vi.mock` of project modules
-- Tests: Vitest, PGlite for the database, stories with `play` for components
-- App components take slot props, token colours, and forms go through `useAppForm`
-- Vendored cubeui files (`components/ui/**`, `app/src/components/*.tsx`) are not linted or edited
-- Generated files and the command that rebuilds them: `server/__generated__/`,
-  `app/src/__generated__/` → `npm run codegen`; `db/drizzle/` → `npm run db:generate` (committed)
-- Auth is better-auth reached only through GraphQL: `createAuth(db)` on the context, sign-in
-  mutations call `throttle` first, the auth tables are excluded from the schema, passwords off
-- Tunables live in `server/src/core/defaults.ts`, `db/src/defaults.ts` and `app/src/defaults.ts`
-  as `<CONCEPT>_DEFAULTS` / `<Concept>Settings`; only config, preflight and the db package read
-  `process.env`
-- The app is built by `createApp(deps)` and booted by `index.ts`; API errors come from
-  `core/errors.ts` and are compared by `ErrorCode`
-- Statuses are named: `DocumentStatus` / `StepStatus` in the db models, the generated enums in
-  the app
-- Log lines carry a `[subsystem]` tag
-- AGENTS.md rules that differ from the skills and currently win: `components/{ui,layouts,domain}`
-  in the app, no `.ts` extension on relative imports in `app/`, Docker Hub as the primary
-  registry and the quickstart image (GHCR is published as well)
+Moved to [conventions.md](conventions.md).
 
 ## Refactoring
 
