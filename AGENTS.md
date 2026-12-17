@@ -1030,7 +1030,7 @@ package read `process.env`. Errors the API answers with come from
 `core/errors.ts`, and tests compare against `ErrorCode`, not a string.
 
 **Every log line says where it came from.** `[server]`, `[db]`, `[storage]`, `[auth]`, `[sso]`, `[trash]`,
-`[pipeline]`, `[ocr]`, `[vision]`, `[watch]`, `[backup]`, `[merge-suggestions]`, `[preflight]`. No emoji.
+`[pipeline]`, `[ocr]`, `[vision]`, `[watch]`, `[backup]`, `[merge-suggestions]`, `[preflight]`, `[static]`. No emoji.
 
 **`UNAUTHENTICATED` means the session expired.** The client drops its token on it
 and redirects to `/login`. A bad magic link is `BAD_USER_INPUT` — it must not

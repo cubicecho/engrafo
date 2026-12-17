@@ -42,7 +42,7 @@ types as it loads each file.
 | Folder | Holds |
 |---|---|
 | `server/src/core/` | What every folder reads and no one concept owns: boot guards (`preflight.ts`, imported first), env vars (`config.ts`), tunables (`defaults.ts`), unit conversions and `HttpStatus` (`wire.ts`), API errors and `requireAuth` (`errors.ts`), zod checks (`validation.ts`), a counting semaphore (`limiter.ts`), the GraphQL context (`context.ts`), and `.env` loading for codegen (`preload-env.ts`) |
-| `server/src/http/` | The Express side: `createApp` (`app.ts`), `/healthz` (`health.ts`), shutdown (`shutdown.ts`), the OIDC browser legs (`sso.ts`), forwarded headers and the public origin (`forwarded.ts`, `origin.ts`), and the SPA (`static.ts`) |
+| `server/src/http/` | The Express side: `createApp` (`app.ts`), `/healthz` (`health.ts`), shutdown (`shutdown.ts`), the OIDC browser legs (`sso.ts`), forwarded headers and the public origin (`forwarded.ts`, `origin.ts`). The SPA is served by `createStaticHandler` from `@cubicecho/server-kit/http` |
 | `server/src/graphql/` | The served schema: the Yoga handler, `createSchema` (`build-schema.ts`), row scope and switched-off writes (`tenancy.ts`), and the SDL printer for codegen (`write-schema.ts`) |
 | `server/src/auth/` | Who the caller is and how they sign in: better-auth, the admin and the setup window, the session store, the sign-in throttle, and the auth resolvers |
 | `server/src/sso/` | OIDC providers over the pairing plugin, and the boot move from `oidc_settings` |

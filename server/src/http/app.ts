@@ -1,4 +1,5 @@
 import type { DB } from '@cubicecho/engrafo-db';
+import { createStaticHandler } from '@cubicecho/server-kit/http';
 import express, { type Express } from 'express';
 import type { Auth } from '../auth/better-auth.ts';
 import type { RateLimiter } from '../auth/rate-limit.ts';
@@ -14,7 +15,6 @@ import type { Embedder } from '../search/embedder.ts';
 import type { StorageSet } from '../storage/s3.ts';
 import { checkHealth } from './health.ts';
 import { mountSso } from './sso.ts';
-import { createStaticHandler } from './static.ts';
 
 /** Where the liveness probe answers. */
 export const HEALTH_PATH = '/healthz';
