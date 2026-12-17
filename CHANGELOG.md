@@ -1,3 +1,9 @@
+## [5.1.1](https://github.com/cubicecho/engrafo/compare/v5.1.0...v5.1.1) (2026-12-17)
+
+### Bug Fixes
+
+* answer a missing hashed bundle with an uncached 404, not index.html ([5ac04cd](https://github.com/cubicecho/engrafo/commit/5ac04cddeda06c1d96e2129db82a16f184433621)), closes [#94](https://github.com/cubicecho/engrafo/issues/94)
+
 # [5.1.0](https://github.com/cubicecho/engrafo/compare/v5.0.0...v5.1.0) (2026-12-17)
 
 ### Features

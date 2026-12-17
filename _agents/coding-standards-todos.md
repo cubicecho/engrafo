@@ -43,7 +43,7 @@ and `AUTH_MAGIC_LINK` on `process.env`. Pass config in instead.
 `SESSION_STORE`, `TRUST_PROXY` and `SECURE_LOCAL_NET` are in; `AUTH_MAGIC_LINK` is out of both
 files and marked deprecated in the README. Left, and accepted as they are for now: other missing
 passthroughs, a default Postgres password in `docker-compose.yml` (`:-engrafo`), floating
-`minio:latest` / `mc:latest` in all three compose files.
+`rustfs/rustfs:latest` / `rustfs/rc:latest` in all three compose files.
 
 ### D3 — stale `Narrow` story comment (unverified)
 

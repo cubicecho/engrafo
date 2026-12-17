@@ -14,8 +14,8 @@ import type { PipelineStep } from './types.ts';
  * documents already mid-pipeline pick it up, since the runner fills in any step
  * rows they are missing.
  */
-// pdf-text is last, not beside text: a document mid-pipeline when this release
-// lands already has rows at positions 0-2, and a new step takes the next one.
+// pdf-text is after ocr, not beside text: a document mid-pipeline when it landed
+// already had rows at positions 0-2, and a new step took the next one.
 // It runs only when ocr does not, so the order between the two decides nothing.
 // index is after every step that can produce text, and new for the same reason.
 // ebook breaks that rule because it has to: it produces text, so it goes before

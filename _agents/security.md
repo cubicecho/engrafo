@@ -4,7 +4,7 @@ Where Engrafo trusts and where it doesn't. This file lives at `_agents/security.
 Read it before changing code that takes outside input, checks permission, or touches a
 secret. Who may change what is the [domain model's Actors table](domain-model.md#actors); this
 file says where that is checked at the edge, and what no change may do. The reasoning
-behind each rule is in `AGENTS.md`'s "Rules that carry weight" and the
+behind each rule is in the [area notes](areas/) and the
 [decision records](decisions/), linked rather than repeated here.
 
 ## Trust boundaries

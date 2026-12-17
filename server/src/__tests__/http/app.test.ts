@@ -114,6 +114,27 @@ describe('createApp', () => {
     expect(response.headers.get('cache-control')).toContain('immutable');
   });
 
+  it('answers a hashed bundle that is not there with an uncached 404, not the client', async () => {
+    const response = await fetch(`${origin}/assets/gone-123.js`);
+
+    expect(response.status).toBe(HttpStatus.NotFound);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.text()).not.toBe(INDEX_HTML);
+  });
+
+  it('answers the bundle folder itself with an uncached 404', async () => {
+    const response = await fetch(`${origin}/assets/`);
+
+    expect(response.status).toBe(HttpStatus.NotFound);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('answers a HEAD for a missing hashed bundle with a 404', async () => {
+    const response = await fetch(`${origin}/assets/gone-123.js`, { method: 'HEAD' });
+
+    expect(response.status).toBe(HttpStatus.NotFound);
+  });
+
   it('hands a path only the client knows to the client', async () => {
     const response = await fetch(`${origin}/auth/verify?token=abc`);
 
