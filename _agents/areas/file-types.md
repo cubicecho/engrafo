@@ -71,9 +71,8 @@ breaks into spaces and cut wherever a cell ends in a full stop, so the index ste
 `chunkRows` instead: whole rows packed to the limit (a quoted line break stays in its row;
 only a quote that opens a cell quotes it, so `24" monitor` does not swallow the file),
 each passage embedded under the first row, since that is the column names. The header is
-assumed, not detected. Windows calls a `.csv` `application/vnd.ms-excel` when Excel is
-installed; `uploadMimeType` renames that for a `.csv` only, since it is a real `.xls`'s
-type too.
+assumed, not detected. Windows sends a `.csv` as an Excel file; see
+[traps](../traps.md#windows-uploads-a-csv-as-an-excel-file).
 
 ## An HTML upload is stored as its text and never shown as a page
 

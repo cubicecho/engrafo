@@ -19,6 +19,6 @@ GraphQL: there is no context, so `requireAuth` never sees a key, and only a sess
 call `createApiKey` — a key cannot mint its successor. Keys are better-auth's api-key
 plugin (`engr_` prefix, `apikeys` table in `AUTH_TABLES`, out of the GraphQL schema),
 stored in Postgres whatever `SESSION_STORE` says, and minted with `rateLimitEnabled:
-false`, because the plugin's default of ten a day starves an agent. `SECURE_LOCAL_NET`
+false` ([traps](../traps.md#better-auth-limits-the-wrong-calls)). `SECURE_LOCAL_NET`
 does not waive the key: the key is what says whose archive it is. The four tools are
 read-only. `searchDocuments` takes `folderIds` for this door.

@@ -18,9 +18,9 @@ email address the entire credential, so neither belongs on a reachable instance.
 context (`ctx.auth`); no module imports a global, and the only REST routes are the two
 legs of an OIDC sign-in, which cannot be GraphQL because the browser has to be sent
 somewhere. Sessions are opaque bearer tokens, held in memory unless
-`SESSION_STORE=database`, so a restart signs everyone out by default. better-auth's own
-rate limiter never runs for `auth.api.*` calls, so the sign-in mutations call `throttle`
-first, which counts by client address (`TRUST_PROXY`) and by email. The `sessions`,
+`SESSION_STORE=database`, so a restart signs everyone out by default. The sign-in mutations call `throttle`
+first, which counts by client address (`TRUST_PROXY`) and by email
+([traps](../traps.md#better-auth-limits-the-wrong-calls)). The `sessions`,
 `accounts` and `verifications` tables are excluded from the GraphQL schema in
 `graphql/build-schema.ts`. Passwords are off: with no mail provider there is no way to
 prove an address before a password is set on it.
@@ -63,8 +63,7 @@ The setup token is never logged or stored. Rules that are easy to break:
   `error_description` when it has one.
 - **Anything that builds a URL gets `forwardedHeaders(ctx.origin, …)`**
   (`http/forwarded.ts`): pairing, which registers the redirect URI, and the two
-  browser legs. Yoga's headers are not the global `Headers` class, so nothing
-  checks `instanceof Headers`.
+  browser legs ([traps](../traps.md#yogas-headers-are-not-headers)).
 - **Who may pair is `mayChangeSignIn` (`auth/admin.ts`)**, which the plugin asks
   with the session it reads from the request's headers: the admin at any time,
   or anyone while there are no accounts, but only inside the setup window

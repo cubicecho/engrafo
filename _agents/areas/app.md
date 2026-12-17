@@ -13,8 +13,8 @@ upload panel's folder lives. A mutation outside the tree that removes a row refe
 
 ## `PageLayout width="full"` pads nothing
 
-cubeui's chassis puts `px-4` on the body only with the `page` and `prose` columns, so
-every full-width page passes `FULL_WIDTH_BODY` (`lib/page.ts`) in `contentClassName`.
+Every full-width page passes `FULL_WIDTH_BODY` (`lib/page.ts`) in `contentClassName`; see
+[traps](../traps.md#a-full-width-page-runs-to-the-edge).
 
 ## Settings and the document page are tabs in the query string
 

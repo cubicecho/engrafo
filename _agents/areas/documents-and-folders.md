@@ -22,8 +22,8 @@ one way a document comes into being.
 or move is one row. A document's title is its name in its folder: the tree draws `<folder
 path>/<title>`, and an MCP client asks for that path. So nothing in one folder shares a
 name with anything else there — folder or document, ignoring case — and a title has no
-`/`. The two unique indexes hold it within each table (`coalesce(parent, TOP_LEVEL)`
-because an index treats every NULL as distinct); the check across the two tables is
+`/`. The two unique indexes hold it within each table (`coalesce(parent, TOP_LEVEL)`;
+[traps](../traps.md#a-unique-index-lets-two-names-through-at-the-top-level)); the check across the two tables is
 `assertNameFree` in `folders/names.ts`, and every write that adds or changes a name takes
 `lockNames` (a per-user advisory lock) first, or two requests could both pass it. A rename
 or move onto a taken name is `CONFLICT`, never an overwrite; an upload is numbered instead
@@ -45,11 +45,10 @@ mcp-ragdown's, which is where the folder name rule comes from.
 `documentDuplicates(ids)` in `documents/duplicates.ts` answers, for each of the caller's
 documents asked about, the caller's others with the same `checksum_sha256` (served by
 `idx_documents_user_checksum`). Never match across users: "someone has this file" is
-itself a leak. It is a root query over a list of ids, not a field on `Document`, because
-drizzle-graphql reads only the columns a selection names, so a field resolver cannot count
-on the parent's id or checksum, and a field would be one query per row in a list. The
-`Document`s it returns are plain rows, so their relation fields (`folder`) are not loaded:
-the app names a copy by `folderId` and the archive's folder paths. The checksum is written
+itself a leak. It is a root query over a list of ids, not a field on `Document`
+([traps](../traps.md#a-field-resolver-on-a-generated-type-sees-only-the-selected-columns)).
+The `Document`s it returns are plain rows, so the app names a copy by `folderId` and the
+archive's folder paths ([traps](../traps.md#a-plain-rows-relation-fields-are-empty)). The checksum is written
 by `inspect`, after `completeDocumentUpload` has returned, so `checked` says whether the
 answer means anything yet, and the upload panel asks about every finished file in one
 query, polling until each is checked or its document failed. Nothing is refused and a
