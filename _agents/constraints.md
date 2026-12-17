@@ -28,6 +28,6 @@ Measurable qualities the project commits to. A target nothing checks is listed a
 
 | Quality | Target | Checked by | Why |
 |---|---|---|---|
-| Compatibility | MCP clients of the 2025 era and of 2026-07-28 both work on the one `/mcp` URL | `server/src/__tests__/mcp/endpoint.test.ts` (every case runs for both eras) | Agents already pointed at an instance keep working |
+| Compatibility | MCP clients of the 2025 era and of 2026-07-28 both work on the one `/mcp` URL | `server/src/__tests__/mcp/endpoint.test.ts` (the tool cases run for both eras) | Agents already pointed at an instance keep working |
 | Upgrades | A self-hoster's archive survives an upgrade: schema changes are migrations run at boot, and a new pipeline step reaches finished documents through `catchUp()` | Migrations run at boot from `db/drizzle/`. Tests: `server/src/__tests__/pipeline/runner.test.ts` | The project is in use ([vision.md's Stage](vision.md#stage)) |
 | Quickstart | `docker-compose.quickstart.yml` keeps working pasted from its raw URL: no `build:` key, `:latest` from Docker Hub | not checked | Self-hosters paste it into Portainer and TrueNAS ([0008](decisions/0008-docker-hub-primary-registry.md)) |
