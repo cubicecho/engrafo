@@ -83,6 +83,56 @@ is fixed so a trap can no longer happen, remove its entry.
 - **Where:** `server/src/auth/better-auth.ts::createAuth`,
   `server/src/__tests__/helpers.ts::createTestAuth`
 
+### A field resolver on a generated type sees only the selected columns
+
+- **Symptom:** a field added to `Document` reads `undefined` for the parent's id or
+  checksum, depending on what the query happened to select.
+- **Cause:** drizzle-graphql reads only the columns a selection names, so the parent row
+  holds nothing the query did not ask for. A field would also be one query per row in a list.
+- **Avoid it by:** answering with a root query over a list of ids instead, as
+  `documentDuplicates(ids)` does.
+- **Where:** `server/src/documents/duplicates.ts`
+
+### A plain row's relation fields are empty
+
+- **Symptom:** `folder` (or another relation) is null on a `Document` returned by a
+  hand-written resolver, though the document has one.
+- **Cause:** only drizzle-graphql's generated reads load relation fields. Duplicates, the
+  trash and suggested merges return plain rows.
+- **Avoid it by:** naming a folder in the app by `folderId` and the archive's folder paths,
+  never by a relation field on those rows.
+- **Where:** `server/src/documents/duplicates.ts`, `server/src/trash/resolvers.ts`,
+  `server/src/merge-suggestions/resolvers.ts`
+
+### A unique index lets two names through at the top level
+
+- **Symptom:** two folders, or two documents, with the same name at the top level.
+- **Cause:** a unique index treats every NULL as distinct, and the top level is a null
+  `parent_id` or `folder_id`.
+- **Avoid it by:** indexing `coalesce(parent, TOP_LEVEL)`, as both name indexes do.
+- **Where:** `db/src/models/top-level.ts::TOP_LEVEL`, `db/src/models/folders.ts`,
+  `db/src/models/documents.ts`
+
+### Yoga's headers are not `Headers`
+
+- **Symptom:** code that builds a URL from the request's headers takes the wrong branch, or
+  finds no forwarded host, under Yoga only.
+- **Cause:** Yoga's headers are not the global `Headers` class.
+- **Avoid it by:** reading them through `forwardedHeaders(ctx.origin, …)`, and never
+  checking `instanceof Headers`.
+- **Where:** `server/src/http/forwarded.ts`
+
+### better-auth limits the wrong calls
+
+- **Symptom:** sign-in can be hammered without limit, while an agent's API key stops
+  working after a handful of calls a day.
+- **Cause:** better-auth's own rate limiter never runs for `auth.api.*` calls, which is how
+  the sign-in mutations reach it. The api-key plugin's default limit is ten a day.
+- **Avoid it by:** calling `throttle` first in every sign-in mutation, and minting keys with
+  `rateLimitEnabled: false`.
+- **Where:** `server/src/auth/resolvers.ts::throttle`, `server/src/auth/rate-limit.ts`,
+  `server/src/api-keys/resolvers.ts`
+
 ## Tooling
 
 ### Comments in `biome.json`
@@ -114,6 +164,22 @@ is fixed so a trap can no longer happen, remove its entry.
 - **Where:** `vitest.config.ts`, `app/vitest.config.ts`
 
 ## App
+
+### Windows uploads a CSV as an Excel file
+
+- **Symptom:** a `.csv` upload is refused or stored as the wrong type on Windows only.
+- **Cause:** Windows calls a `.csv` `application/vnd.ms-excel` when Excel is installed.
+- **Avoid it by:** renaming that type for a `.csv` only (`uploadMimeType`), since it is a
+  real `.xls`'s type too.
+- **Where:** `app/src/lib/upload.ts`
+
+### A full-width page runs to the edge
+
+- **Symptom:** a page's content touches the sidebar and the window's edge.
+- **Cause:** cubeui's chassis puts `px-4` on the body only with the `page` and `prose`
+  columns; `PageLayout width="full"` pads nothing.
+- **Avoid it by:** passing `FULL_WIDTH_BODY` in `contentClassName` on every full-width page.
+- **Where:** `app/src/lib/page.ts::FULL_WIDTH_BODY`
 
 ### A form submits twice from a dialog footer
 

@@ -127,7 +127,7 @@ Not edited by hand.
 |---|---|---|
 | `server/__generated__/` | `npm run codegen` | No |
 | `app/src/__generated__/` | `npm run codegen` | No |
-| `db/drizzle/` | `npm run db:generate` | Yes: migrations run at boot from the image |
+| `db/drizzle/` | `npm run db:generate` | Yes: migrations run at boot from the image. Marked `linguist-generated` in `.gitattributes` |
 | `app/src/components/ui/`, the cubeui shells in `app/src/components/` and the vendored files in `app/src/lib/` | `npx shadcn add @cubeui/<item>` | Yes, kept as published |
 | `app/dist/`, `app/storybook-static/` | `npm run build`, `npm run build-storybook` | No |
 

@@ -140,9 +140,17 @@ same archive again finishes it, since a document already filed is skipped by che
 | If a step fails, then the system shall record the failure on the step and the document and stop the run, never throw. | `server/src/pipeline/runner.ts::createPipeline` |
 | The system shall never overwrite a document date or receipt the user set. | `server/src/pipeline/steps/metadata.ts::metadataPatch` |
 | The system shall leave a trashed document out of every read but the trash's. | `server/src/graphql/tenancy.ts::scope` for generated reads. `server/src/trash/trash.ts::notTrashed` in each hand-written read. `server/src/__tests__/trash/reads.test.ts` fails on a read that reaches neither it nor `documents.deletedAt` and is not in its `ALLOWED` table |
+| The system shall never store a document's text in `documents`; in Postgres, its passages are the only copy. | `server/src/pipeline/content.ts::storeContent` is the only writer of text, and writes it to the text bucket. `db/src/models/documents.ts` has no text column. |
+| The system shall delete the original of a document past `pending_upload` only when it purges the document. | `server/src/trash/trash.ts::purgeTrash`, the one caller of `deleteStoredFiles` for such a document. `documents.folder_id` is `ON DELETE RESTRICT`, so deleting a folder cannot drop the row |
+| If the vision model does not return every page, then the system shall write none of its text. | `server/src/pipeline/steps/vision.ts` (`transcribe` throws, and the step stores nothing) |
+| The system shall never fail a document because its thumbnail could not be drawn. | `server/src/pipeline/steps/thumbnail.ts` (a failed render is a `[thumbnail]` line and no key) |
+| The watched folder shall never file the same file twice. | `server/src/watch/ingest.ts::ingestFile`, by the file's checksum on the pending row |
+| The watched folder shall delete a file only after its document is completed, and only if its size and mtime are unchanged. | `server/src/watch/watcher.ts` (`remove`) |
 | The system shall match duplicates only within one user's documents. | `server/src/documents/duplicates.ts` |
 | The system shall let `/mcp` read only folders shared by the key's owner, and their subfolders. | `server/src/mcp/access.ts::loadMcpAccess`, read afresh on every tool call. Tests: `server/src/__tests__/mcp/endpoint.test.ts` |
 | The system shall never merge documents without a person asking. | `server/src/merge/merge.ts::mergeDocuments` is reached only from the `mergeDocuments` mutation |
+| An API key shall never mint another API key. | `server/src/api-keys/resolvers.ts` (`createApiKey` takes a GraphQL session through `requireAuth`, and `/mcp` has no GraphQL context) |
+| The system shall send the vision model's stored API key only to the base URL it was stored with. | `server/src/vision/resolvers.ts` (`visionModels`, through agent-core's `resolveApiKey`) |
 | While no admin exists, the first account created shall become the admin. | `server/src/auth/admin.ts::claimFirstAdmin` |
 
 ## Glossary
