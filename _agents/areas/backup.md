@@ -6,13 +6,13 @@ The whole-archive export and its import: `server/src/backup/`.
 
 The export is too big for `downloadBlob`, so `createExportLink` mints a token (32 random
 bytes, kept in memory only as its sha256, for `BACKUP_DEFAULTS.exportLinkTtlMinutes`) and
-the app hands the browser `/export/<token>`, which `backup/endpoint.ts` mounts before the
+the app hands the browser `/export/<token>`, which `server/src/backup/endpoint.ts` mounts before the
 static handler. The token is the credential, spent on first use; unknown, spent and
 expired are one 404. Tar rather than zip because fflate's streaming `Zip` has no ZIP64 (an
 archive past 4 GiB would come out corrupt) and a zip's directory is at its end, so the
-import could not read one in a single pass; `backup/tar.ts` writes ustar with pax for long
+import could not read one in a single pass; `server/src/backup/tar.ts` writes ustar with pax for long
 or non-ASCII names and reads the same back. `metadata.json` comes first
-(`backup/manifest.ts`, `format` + `version`), then each document's original, archive PDF
+(`server/src/backup/manifest.ts`, `format` + `version`), then each document's original, archive PDF
 and text, each `head`ed for its size and streamed from the bucket into the response, so
 memory is one object's chunks. Paths are the tree (`originals/Taxes/2026/<title><ext>`),
 with Windows-unsafe characters swapped in the path only. An object missing from the bucket
@@ -25,11 +25,10 @@ export fails as a download instead of saving short. Only the caller's rows are r
 `createImportUpload(sizeBytes)` signs a PUT to `imports/<userId>/<uuid>.tar` (capped by
 `MAX_IMPORT_BYTES`, default 1 GiB, until it uploads in parts: #88); `importArchive(key)`
 refuses a key outside the caller's prefix as NOT_FOUND, starts a background run and
-returns at once; the app polls `latestImport`. A run is in memory (`backup/state.ts`), one
+returns at once; the app polls `latestImport`. A run is in memory (`server/src/backup/state.ts`), one
 at a time per user (a second is `CONFLICT`, since two would race the checksum check), and
 the uploaded object is deleted when it ends. A run cut off by a restart is finished by
-importing the same archive again: it is idempotent by checksum. `importArchive` in
-`backup/import.ts` reads the tar in one pass (gunzipping a `.tar.gz`): `metadata.json`
+importing the same archive again: it is idempotent by checksum. `server/src/backup/import.ts::importArchive` reads the tar in one pass (gunzipping a `.tar.gz`): `metadata.json`
 must be first, folders are made with the watcher's `ensureFolders` (found ignoring case,
 made under `lockNames`), and each original is checked against the manifest's checksum,
 skipped when that checksum is already filed in the caller's archive (read once before the

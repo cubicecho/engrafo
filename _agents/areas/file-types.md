@@ -1,7 +1,7 @@
 # File types and OCR
 
 How each kind of upload becomes text: OCR, PDFs with a text layer, EPUB, Markdown, CSV,
-HTML, images and text encodings: `server/src/pipeline/` and its `steps/`.
+HTML, images and text encodings: `server/src/pipeline/` and `server/src/pipeline/steps/`.
 
 ## The OCR integration test only really runs in the image
 
@@ -35,7 +35,7 @@ it at a new position. `pdftotext` is `poppler-utils`, in both Docker stages, and
 
 ## An EPUB is read in-process, and its text keeps its chapters
 
-No outside tool: `readEpub` in `pipeline/epub.ts` unzips the text files (`fflate`, capped
+No outside tool: `server/src/pipeline/epub.ts::readEpub` unzips the text files (`fflate`, capped
 by `EBOOK_DEFAULTS.maxUnpackedBytes`, because a zip can be tiny on the wire and huge
 inside), follows the package's spine, and takes the markup off with `htmlparser2` —
 leniently, since plenty of EPUBs ship XHTML that is not well-formed. The table of contents
@@ -76,8 +76,7 @@ assumed, not detected. Windows sends a `.csv` as an Excel file; see
 
 ## An HTML upload is stored as its text and never shown as a page
 
-The text step takes the markup off with the walker EPUB uses (`walkHtml` in
-`pipeline/html-text.ts`: scripts, styles, `hidden` and inline `display:none` left out),
+The text step takes the markup off with the walker EPUB uses (`server/src/pipeline/html-text.ts::walkHtml`: scripts, styles, `hidden` and inline `display:none` left out),
 writes h1-h6 as Markdown headings at their depth, and `hasHeadings` covers it, so a
 passage is embedded under `Order 1234 › Items`. HTML comes to the text step rather than a
 step of its own because a new step puts every finished document back through the pipeline
@@ -91,7 +90,7 @@ upload said HTML. **The preview card never frames it** (`NOT_PREVIEWABLE`;
 
 ocrmypdf reads an opaque one of any of them, but refuses any image with transparency
 (common in WebP, and in a PNG exported from a screenshot or a design tool) and makes every
-frame of an animated GIF a page. So `toOpaquePng` (`pipeline/image.ts`) writes the first
+frame of an animated GIF a page. So `server/src/pipeline/image.ts::toOpaquePng` writes the first
 frame laid on white into the run's tmpDir first, keeping a DPI the image states, with
 Pillow through `python3 -c` (`OCR_DEFAULTS.pngConverter`): ocrmypdf is Python and depends
 on Pillow, and Debian's Pillow reads WebP, so the image gained no package. A PNG goes
@@ -101,8 +100,7 @@ like any image, and the browser previews the original itself.
 
 ## A text upload is read in the encoding it was saved in
 
-Plain text, Markdown, CSV and HTML all reach the text step as bytes, and `decodeText`
-(`pipeline/decode.ts`) picks the encoding: a byte-order mark; then UTF-8 if the bytes are
+Plain text, Markdown, CSV and HTML all reach the text step as bytes, and `server/src/pipeline/decode.ts::decodeText` picks the encoding: a byte-order mark; then UTF-8 if the bytes are
 valid UTF-8 and hold no NUL (UTF-16 without a mark is valid UTF-8 too, so the NULs' side
 says which UTF-16 it is); then, for HTML only, the page's `<meta charset>`; then chardet's
 guess over the first `TEXT_DEFAULTS.encodingSampleBytes`; then windows-1252. UTF-8 is

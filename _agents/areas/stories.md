@@ -11,10 +11,10 @@ function is a picture, and pictures do not fail CI.
 
 ## Stories live next to the component
 
-`upload-panel.tsx` and `upload-panel.stories.tsx` in the same folder, so a component that
+`app/src/components/domain/upload-panel.tsx` and `app/src/components/domain/upload-panel.stories.tsx` in the same folder, so a component that
 changes shape and the story claiming it still works show up in the same diff.
 
-## Nothing under `components/ui/`
+## Nothing under `app/src/components/ui/`
 
 That tree is vendored from cubeui and shadcn. Stories for it belong upstream where the
 component is maintained, not in a copy of it. cubeui has its own Storybook.
@@ -50,7 +50,7 @@ path Vite will serve.
 leaves exactly the interesting part untested. `app/.storybook/mock-bucket.ts` is a Vite
 middleware answering `/__mock-bucket/ok` with 204 and `/__mock-bucket/denied` with 403, so
 the upload panel's whole path — presign, PUT, progress, complete — is a story. It is
-registered twice: `viteFinal` in `main.ts` for the dev server, and again in
+registered twice: `app/.storybook/main.ts::viteFinal` for the dev server, and again in
 `app/vitest.config.ts`, because the addon does not carry it across.
 
 ## Accessibility failures are test failures

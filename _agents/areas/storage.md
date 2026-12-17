@@ -9,7 +9,7 @@ The two buckets, the two endpoints, and what keeps the S3 client working beyond 
 `<bucket>-text`) holds the extracted text. Postgres keeps `contentKey` and `contentBytes`
 and nothing else — text runs to megabytes, no query here reads it, and a list of a
 thousand documents should not drag it along. `createS3Storage` returns a `StorageSet {
-files, text }` sharing one pair of clients; `storeContent()` in `pipeline/content.ts` is
+files, text }` sharing one pair of clients; `server/src/pipeline/content.ts::storeContent` is
 the only writer, and empty text stores no object at all. The detail page fetches the text
 over a presigned `TEXT` URL, and `purgeTrash` deletes from both buckets.
 
@@ -23,13 +23,13 @@ mismatch, not a DNS error.
 ## Any S3-compatible service, and a provider is only a preset
 
 `S3_PROVIDER` (`rustfs` by default, `minio`, `s3`, `b2`, `r2`, `generic`) picks a preset
-in `storage/providers.ts` (path style, default region, whether `S3_ENDPOINT` is required),
+in `server/src/storage/providers.ts` (path style, default region, whether `S3_ENDPOINT` is required),
 and `S3_FORCE_PATH_STYLE` and `S3_REGION` still win over it; nothing else in the code is
 keyed by provider. A B2 endpoint names its region (`regionFromB2Endpoint`,
 s3-artifacts-mcp's). On `s3` the endpoint may be null (the SDK's regional address) and,
 with neither key set, `credentials` is null so the SDK's own chain signs (an IAM role,
 `AWS_PROFILE`); every other provider needs the key, and `S3_SESSION_TOKEN` rides with one.
-`s3ConfigProblem()` in `core/config.ts` is what preflight refuses with. Three rules keep
+`server/src/core/config.ts::s3ConfigProblem` is what preflight refuses with. Three rules keep
 the client working beyond RustFS, and each was learnt on a real service: checksums only
 `WHEN_REQUIRED` (B2 and older MinIO refuse the SDK's default CRC32, and a presigned PUT
 would carry an empty body's); DeleteObjects, the one call that requires a checksum, sends

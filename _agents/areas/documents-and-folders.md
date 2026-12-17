@@ -11,7 +11,7 @@ real document. It re-heads the object and refuses if the size does not match wha
 declared, because the row was written on the client's word and the object is the only
 evidence. It is idempotent — a document already past `pending_upload` is returned
 untouched, so a retried call does not queue a second run. Both halves live in
-`documents/create.ts` (`insertPendingDocument`, `completePendingDocument`), and the
+`server/src/documents/create.ts` (`insertPendingDocument`, `completePendingDocument`), and the
 watched folder calls the same two with a server-side `putFile` between them, so there is
 one way a document comes into being.
 
@@ -24,7 +24,7 @@ path>/<title>`, and an MCP client asks for that path. So nothing in one folder s
 name with anything else there — folder or document, ignoring case — and a title has no
 `/`. The two unique indexes hold it within each table (`coalesce(parent, TOP_LEVEL)`;
 [traps](../traps.md#a-unique-index-lets-two-names-through-at-the-top-level)); the check across the two tables is
-`assertNameFree` in `folders/names.ts`, and every write that adds or changes a name takes
+`server/src/folders/names.ts::assertNameFree`, and every write that adds or changes a name takes
 `lockNames` (a per-user advisory lock) first, or two requests could both pass it. A rename
 or move onto a taken name is `CONFLICT`, never an overwrite; an upload is numbered instead
 (`scan (2)`), since the same filename twice is not a mistake. A folder upload sends each
@@ -42,7 +42,7 @@ mcp-ragdown's, which is where the folder name rule comes from.
 
 ## A duplicate is a warning, matched only within one user's documents
 
-`documentDuplicates(ids)` in `documents/duplicates.ts` answers, for each of the caller's
+`documentDuplicates(ids)` in `server/src/documents/duplicates.ts` answers, for each of the caller's
 documents asked about, the caller's others with the same `checksum_sha256` (served by
 `idx_documents_user_checksum`). Never match across users: "someone has this file" is
 itself a leak. It is a root query over a list of ids, not a field on `Document`
@@ -62,9 +62,8 @@ be a document with no text and no search, which deleting the other copy would no
 objects in both buckets and its `document_chunks` stay, and `restoreDocument` is the
 column back to null — searchable again at once, with no re-index. A trashed row is out of
 every read but the trash's: the generated ones through the `documents` entry in
-`tenancy.ts`'s `scope` (ANDed with the user, built from the `table` argument because a
-relation read hands an alias), and every hand-written one through `notTrashed()` in
-`trash/trash.ts` — `loadOwned` (so every document mutation answers `NOT_FOUND` for one),
+`server/src/graphql/tenancy.ts::scope` (ANDed with the user, built from the `table` argument because a
+relation read hands an alias), and every hand-written one through `server/src/trash/trash.ts::notTrashed` — `loadOwned` (so every document mutation answers `NOT_FOUND` for one),
 search's three reads (the passage reads always go through the `documents` subquery now),
 browse, duplicates, the receipts export, the MCP door's `sharedDocuments`, the watched
 folder's checksum dedupe (dropping a trashed file in again files a new copy), and the
@@ -82,8 +81,8 @@ trash. A `pending_upload` row is not a document and is still deleted at once, wi
 object. The runner skips a trashed document, so `restoreDocument` re-emits one still
 `uploaded` or `processing`. `purgeTrash` deletes objects then rows inside one transaction
 holding the rows `FOR UPDATE`, so a restore racing it either wins or finds the row gone.
-It is called by `purgeDocument`, `emptyTrash`, and `createTrashPurger`
-(`trash/purger.ts`), which index.ts starts after listening — once at once, then every
+It is called by `purgeDocument`, `emptyTrash`, and `server/src/trash/purger.ts::createTrashPurger`,
+which `server/src/index.ts` starts after listening — once at once, then every
 `TRASH_DEFAULTS.purgeIntervalMinutes` — for documents trashed more than
 `TRASH_RETENTION_DAYS` (`TRASH_DEFAULTS.retentionDays`, 30) ago, and `stopOnSignals` stops
 beside the watcher. The app's Trash page lists `trash { documents }` (plain rows, like

@@ -53,7 +53,7 @@ The step reports each page through `reportProgress(done, total)` on its context,
 writes `processing_steps.progress_done` / `progress_total` (cleared whenever a step
 starts). The document page polls while it runs, shows "Page 3 of 12" with a bar on the
 step's History row, and swaps the History tab's dot for "Page 3/12"; any step can report,
-and the app says only "3 of 12" for one with no `unit` in `lib/pipeline-steps.ts`.
+and the app says only "3 of 12" for one with no `unit` in `app/src/lib/pipeline-steps.ts`.
 
 ## All pages or nothing, and who asked decides what a failure means
 
@@ -87,7 +87,7 @@ queued and links to the Processing page.
 ## A merged copy's title can be suggested, and the suggestion writes nothing
 
 While `visionAvailable`, the dialog's Title field has "Suggest a title", which asks
-`suggestDocumentTitle(ids)` (`title-suggestion/`), a root query named for any set of
+`suggestDocumentTitle(ids)` (`server/src/title-suggestion/`), a root query named for any set of
 documents so a rename can use it later. It reads them with `loadOwnedDocuments`, the
 merge's own read (NOT_FOUND for anyone else's, a trashed or a `pending_upload` one, or a
 non-UUID), and asks the admin's vision model, text only, through `askTextQuestion`
@@ -95,7 +95,7 @@ non-UUID), and asks the admin's vision model, text only, through `askTextQuestio
 and the start of its text from the text bucket, read only as far as
 `TITLE_SUGGESTION_DEFAULTS` allows (a cap per document, and an even share of a total, so
 the last of a long merge is still in it). No model is BAD_USER_INPUT. `sanitizeTitle`
-(pure, beside the prompt in `prompt.ts`) makes the answer one line the name rule takes:
+(pure, beside the prompt in `server/src/title-suggestion/prompt.ts`) makes the answer one line the name rule takes:
 fences, quotes, bullets and "Title:" off, `/` a dash, capped at `titleMaxChars`. An answer
 with nothing left, or one that hit the reply limit, is BAD_USER_INPUT saying so, never an
 empty string. The answer only fills the field, still editable; a failure is an Alert under

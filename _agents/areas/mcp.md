@@ -5,12 +5,11 @@ What an MCP client may read at `/mcp`, and with which key: `server/src/mcp/`,
 
 ## `/mcp` reads only shared folders, with an API key, never a session
 
-A folder's `mcp_enabled` shares it and every folder inside it; `loadMcpAccess` in
-`mcp/access.ts` is the one place that rule is written, and every tool reads it afresh per
+A folder's `mcp_enabled` shares it and every folder inside it; `server/src/mcp/access.ts::loadMcpAccess` is the one place that rule is written, and every tool reads it afresh per
 call, so turning a folder off takes effect on the next call. The top level is never
 shared. Paths run from the top through unshared folders too, matched ignoring case, and an
 unshared or missing path answers the same "not in a shared folder". The endpoint is
-`@cubicecho/mcp-host`'s Streamable HTTP door (`createMcpEndpoint` in `mcp/endpoint.ts`):
+`@cubicecho/mcp-host`'s Streamable HTTP door (`server/src/mcp/endpoint.ts::createMcpEndpoint`):
 one factory built at boot, a server per request, 2026-07-28 clients and 2025-era ones
 (statelessly) on the same URL. The key is checked in the route in front of the door, and
 its owner reaches `register` through a `WeakMap` keyed on the request. It is mounted with

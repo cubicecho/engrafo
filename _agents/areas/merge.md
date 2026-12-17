@@ -8,7 +8,7 @@ Merging documents into one PDF, and the job that suggests merges: `server/src/me
 On the documents page every search or filter result has a box in `ListItem`'s
 `leadingSlot` (`MergeSelectLeading`, outside the pressed area); a text, Markdown, CSV,
 HTML or EPUB row's box is drawn disabled, since only PDFs and images have pages. The
-selection is the route's own state, an ordered list (`lib/merge.ts`) that outlasts a
+selection is the route's own state, an ordered list (`app/src/lib/merge.ts`) that outlasts a
 change of search, so documents found by different searches merge together; the order
 picked is the page order until `MergeDocumentsDialog` moves one, and taking one out there
 unchecks it on the page. With any picked, "Merge documents (n)" and "Clear selection" are
@@ -17,7 +17,7 @@ the rows shown with pages, appends after what was picked before, and unpicks onl
 rows. Each dialog row has its first page, folder path, type and size, since two can share
 a title, and the row pressed (the first until then) is framed beside the list with
 `useDocumentPreviewUrl`, the preview card's own hook, on the file the merge takes: the
-archive when there is one. `mergeDocuments` (`merge/merge.ts`) takes two to
+archive when there is one. `server/src/merge/merge.ts::mergeDocuments` takes two to
 `MERGE_DEFAULTS.maxDocuments` of the caller's documents (NOT_FOUND for anyone else's, a
 trashed or a `pending_upload` one; CONFLICT while one is still in the pipeline, since its
 archive is not written), downloads each one's OCR archive when there is one, else its
@@ -52,11 +52,10 @@ schema: see below): `document_ids` in page order, `member_key` (the ids sorted a
 unique per user, so a set has one identity whatever its order), `links` (each adjacent
 step's rules score, in page order), `ai_verdicts` (the model's answers about those steps),
 `heuristic_confidence`, `confidence` and `reasons`, and `status` `open`, `dismissed` or
-`merged`. The last three are derived from `links` and `ai_verdicts` by `combineScores`
-(`verdicts.ts`) and written with them: a step's verdict moves its rules score in logit
+`merged`. The last three are derived from `links` and `ai_verdicts` by `server/src/merge-suggestions/verdicts.ts::combineScores` and written with them: a step's verdict moves its rules score in logit
 space by `aiWeight` × the model's confidence, the suggestion is as sure as its weakest
 step, and `reasons` holds the rules' and one per verdict (`AI: page 2 continues page 1
-(…)`). The scorer (`merge-suggestions/features.ts`, `score.ts`, `group.ts`) is pure;
+(…)`). The scorer (`server/src/merge-suggestions/features.ts`, `server/src/merge-suggestions/score.ts`, `server/src/merge-suggestions/group.ts`) is pure;
 `loadCandidates` hands it the caller's `ready`, `notTrashed()` PDFs and images from the
 last `lookbackDays`, with only `aiContextChars` from each end of the text (a ranged read
 from the end, `readTextEnd`) and pgvector's `avg(embedding)` over passages it filters by
@@ -89,13 +88,13 @@ the last run; `stopOnSignals` stops it beside the watcher and the purger. A fail
 
 ## The model checks the steps the rules are unsure of, and never decides alone
 
-After each rescore the suggester runs `checkUser` (`merge-suggestions/ai-check.ts`), which
+After each rescore the suggester runs `server/src/merge-suggestions/ai-check.ts::checkUser`, which
 reads the vision settings per pass (`loadVisionConfig`; no model, nothing asked) and asks
 about every step of a shown suggestion whose rules score is within `aiBand` and that has
 no verdict, at most `aiConcurrency` at once. The model gets each side's title and file
 name, the last `aiContextChars` of the first text and the first of the second
 (`readTextEnd`, `readTextStart`), and a step with a side that has no text is not asked. It
-is asked in words through `askTextQuestion` (`vision/ask.ts`, which the title suggestion
+is asked in words through `server/src/vision/ask.ts::askTextQuestion` (which the title suggestion
 uses too: the stored endpoint and key, the admin's temperature and sampler, and
 `aiRequestTimeoutSeconds` when the admin's is longer), and answers JSON `{ continues,
 confidence, reason }`, which `parseContinuationAnswer` finds wherever the reply put it.
@@ -113,7 +112,7 @@ pass.
 
 A generated read cannot say "every member still the caller's, ready and out of the trash"
 or "not ruled out by the model", so `merge_suggestions` is in `SUGGESTION_TABLES`, out of
-the GraphQL schema with its relations, and `merge-suggestions/resolvers.ts` is the one
+the GraphQL schema with its relations, and `server/src/merge-suggestions/resolvers.ts` is the one
 door: `mergeSuggestions { suggestions(documentId), count }`, a root object like `trash`,
 whose `suggestions` go through `loadOpenSuggestions` (surest first; with `documentId`,
 only those it is in) and whose `count` through `countOpenSuggestions`, so the badge does
@@ -133,7 +132,7 @@ ten times is two runs at most. It answers the `MergeSuggestions` object, read af
 ## The suggested merges page, its badge and the document alert
 
 "Suggested merges" is a `NAV_ITEMS` place (`ROUTES.mergeSuggestions`) whose badge is
-`mergeSuggestions { count }` (`useMergeSuggestionCount` in `lib/merge-suggestions.ts`),
+`mergeSuggestions { count }` (`app/src/lib/merge-suggestions.ts::useMergeSuggestionCount`),
 refetched by name (`MERGE_SUGGESTION_QUERY_NAMES`) after a merge from either page, a
 dismissal and a rescore, as the trash's is. The suggester writes about `quietSeconds`
 after a batch settles, which no mutation in the app sees and the archive's poll stops

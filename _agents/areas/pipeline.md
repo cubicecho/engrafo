@@ -9,7 +9,7 @@ There is no queue: `completeDocumentUpload` emits `document.uploaded` and return
 `createPipeline` holds an in-flight map keyed by document id, so the same document emitted
 twice runs once, and a counting limiter (`OCR_CONCURRENCY`) bounds how many run at all —
 OCR is CPU-bound and a dropped folder would otherwise fork one `ocrmypdf` per file.
-Swapping in a real queue later means changing `events.ts` and the boot call; the step
+Swapping in a real queue later means changing `server/src/pipeline/events.ts` and the boot call; the step
 contract stays. Why: [0002](../decisions/0002-in-process-pipeline.md).
 
 ## `processing_steps` is the only pipeline state, and it is what makes a restart survivable
@@ -39,14 +39,12 @@ showing.
 The `thumbnail` step, last in `STEPS` (it produces no text, so the rule holds, and a
 finished document reaches it through `catchUp()`), draws a JPEG
 `THUMBNAIL_DEFAULTS.widthPx` wide and stores it at `thumbnails/<user>/<id>.jpg` in the
-files bucket, beside the archive, as `documents.thumbnailKey`. `thumbnailSource` in
-`pipeline/thumbnail.ts` decides from what: a PDF's first page from its OCR archive when
+files bucket, beside the archive, as `documents.thumbnailKey`. `server/src/pipeline/thumbnail.ts::thumbnailSource` decides from what: a PDF's first page from its OCR archive when
 there is one, else the original, with `pdftoppm` (poppler-utils, already in both Docker
 stages for `pdftotext`); an image from the original, resized by Pillow through `python3
 -c` the way `toOpaquePng` converts (first frame, EXIF turned, laid on white, cut at
 `maxHeightPx` so a receipt roll is not a strip); an EPUB from the cover its package names
-(`cover-image`, else `<meta name="cover">`, nothing guessed, `readEpubCover` in
-`epub.ts`). Text, Markdown, CSV and HTML get none, and the app draws a type icon.
+(`cover-image`, else `<meta name="cover">`, nothing guessed, `server/src/pipeline/epub.ts::readEpubCover`). Text, Markdown, CSV and HTML get none, and the app draws a type icon.
 `detectThumbnailTools()` asks for both tools at boot (`config.thumbnailTools`); a missing
 one makes the step `skipped` for what it would draw, not failed. A render that throws is a
 `[thumbnail]` line and the step succeeds with no key: a picture in a list is not worth a
@@ -63,7 +61,7 @@ inside the row's pressed area.
 
 A document is `uploaded` from the moment it is handed to the runner until a slot frees,
 `processing` until its last step, then `ready` or `failed`, so `processing { counts,
-entries(state) }` (`processing/queue.ts`) needs nothing in memory and is right across a
+entries(state) }` (`server/src/processing/queue.ts`) needs nothing in memory and is right across a
 restart. RUNNING and QUEUED list oldest first, the order the runner takes them; FAILED and
 FINISHED (within `PROCESSING_DEFAULTS.finishedWithinHours`, by the last step's
 `finishedAt`) newest first, each capped at `listLimit` while the counts stay exact. Every

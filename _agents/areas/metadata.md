@@ -24,7 +24,7 @@ re-indexed, because no passage carries a date or a receipt.
 
 ## The date parser is pure and takes the first plausible date
 
-`findDocumentDate` in `metadata/document-date.ts` reads ISO (`2025-03-12`), year-last
+`server/src/metadata/document-date.ts::findDocumentDate` reads ISO (`2025-03-12`), year-last
 numerics (`12.03.2025`, `03/12/2025`, `12/03/25`) and month names in English and German
 (`12 March 2025`, `March 12, 2025`, `3. März 2025`), in text order, and takes the first
 that is a real day, not before `METADATA_DEFAULTS.oldestYear` and not more than
@@ -42,12 +42,12 @@ leaves it alone from then on, until a `RECEIPT` reset hands it back. The receipt
 scale, written and read as a decimal string (`12.50`, `1.250` for a three-decimal
 currency) and exposed as drizzle-graphql's `Decimal` scalar: not minor units, which mean
 nothing without a currency, and a receipt often names an amount and no currency. The app
-keeps it a string too (`lib/money.ts`); only drawing it goes through a number. `currency`
+keeps it a string too (`app/src/lib/money.ts`); only drawing it goes through a number. `currency`
 is ISO 4217, checked by a constraint.
 
 ## Receipt extraction is rules, behind a seam, and errs towards empty
 
-`extractReceipt` in `metadata/receipt.ts` is pure and is the `ReceiptExtractor` the step
+`server/src/metadata/receipt.ts::extractReceipt` is pure and is the `ReceiptExtractor` the step
 calls; a model-based extractor replaces it there and nowhere else. No labelled total, no
 receipt: vendor and currency are only filled beside a total, so a letter's first line is
 never a vendor. The total is the *largest* amount on a line labelled `Total`, `Amount
