@@ -44,7 +44,7 @@ async function titleSource(storage: StorageSet, doc: Document, budget: number): 
   return { title: doc.title, documentDate: doc.documentDate, vendor: doc.vendor, excerpt };
 }
 
-/** Where agent-core's notices go: they say what the endpoint refused and was retried without. */
+/** Where agent-core's notices go: what the endpoint refused, and each lost request it retried. */
 function notice(message: string): void {
   console.warn(`[vision] ${message}`);
 }

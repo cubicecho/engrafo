@@ -297,11 +297,11 @@ const settingsInputSchema = z
       .int()
       .min(
         VISION_DEFAULTS.minRequestTimeoutSeconds,
-        `A page may take at least ${VISION_DEFAULTS.minRequestTimeoutSeconds} seconds.`,
+        `The model may go quiet for at least ${VISION_DEFAULTS.minRequestTimeoutSeconds} seconds.`,
       )
       .max(
         VISION_DEFAULTS.maxRequestTimeoutSeconds,
-        `A page may take at most ${VISION_DEFAULTS.maxRequestTimeoutSeconds} seconds.`,
+        `The model may go quiet for at most ${VISION_DEFAULTS.maxRequestTimeoutSeconds} seconds.`,
       )
       .nullish()
       .transform((value) => value ?? null),
