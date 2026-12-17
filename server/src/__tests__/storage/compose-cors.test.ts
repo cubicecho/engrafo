@@ -23,6 +23,7 @@ interface ComposeFile {
 }
 
 interface RustfsService {
+  file: string;
   name: string;
   environment: ComposeService['environment'];
 }
@@ -42,13 +43,13 @@ function composeFiles(): string[] {
  * The RustFS services a compose file runs.
  *
  * @param file - A compose file's name at the repo root.
- * @returns Each service whose image is RustFS's, with its environment as written.
+ * @returns Each service whose image is RustFS's, with its file and its environment as written.
  */
 function rustfsServices(file: string): RustfsService[] {
   const compose: ComposeFile = parse(readFileSync(path.join(REPO_ROOT, file), 'utf8'));
   return Object.entries(compose.services ?? {})
     .filter(([, service]) => service.image?.startsWith(`${RUSTFS_IMAGE}:`) ?? false)
-    .map(([name, service]) => ({ name, environment: service.environment }));
+    .map(([name, service]) => ({ file, name, environment: service.environment }));
 }
 
 /**
@@ -66,18 +67,14 @@ function environmentValue(environment: ComposeService['environment'], key: strin
   return environment?.[key];
 }
 
+const services = composeFiles().flatMap(rustfsServices);
+
 describe('compose files and RustFS CORS', () => {
   it('finds a RustFS service to check', () => {
-    const services = composeFiles().flatMap(rustfsServices);
     expect(services.length).toBeGreaterThan(0);
   });
 
-  it.each(composeFiles())('%s lets any origin reach RustFS', (file) => {
-    for (const service of rustfsServices(file)) {
-      expect(
-        environmentValue(service.environment, 'RUSTFS_CORS_ALLOWED_ORIGINS'),
-        `${file}: service ${service.name} needs RUSTFS_CORS_ALLOWED_ORIGINS: "*"`,
-      ).toBe('*');
-    }
+  it.each(services)('$file: $name sets RUSTFS_CORS_ALLOWED_ORIGINS to "*"', ({ environment }) => {
+    expect(environmentValue(environment, 'RUSTFS_CORS_ALLOWED_ORIGINS')).toBe('*');
   });
 });
