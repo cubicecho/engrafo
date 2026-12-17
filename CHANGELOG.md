@@ -1,3 +1,9 @@
+# [5.1.0](https://github.com/cubicecho/engrafo/compare/v5.0.0...v5.1.0) (2026-12-17)
+
+### Features
+
+* **mcp:** serve /mcp through @cubicecho/mcp-host on both protocol eras ([ed9ecfa](https://github.com/cubicecho/engrafo/commit/ed9ecface78db0d3589175ba48e9e6ec91b347f8))
+
 # [5.1.0](https://github.com/cubicecho/engrafo/compare/v5.0.0...v5.1.0) (2026-12-05)
 
 ### Features
