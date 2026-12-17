@@ -126,6 +126,16 @@ is fixed so a trap can no longer happen, remove its entry.
   `groupOrder: 1`, and `fileParallelism: false` on the storybook project.
 - **Where:** `vitest.config.ts`, `app/vitest.config.ts`
 
+### An install writes a private registry into the lockfile
+
+- **Symptom:** `npm ci` fails in CI or the Docker build, fetching a package from a host
+  that only resolves on the owner's network.
+- **Cause:** where npm's `registry` is a local mirror, `npm install <package>` writes the
+  mirror's address as that package's `resolved` URL.
+- **Avoid it by:** reading the `package-lock.json` diff after an install, and pointing any
+  `resolved` back at `https://registry.npmjs.org/` (the `integrity` is the same).
+- **Where:** `package-lock.json`
+
 ## App
 
 ### Browser crypto and clipboard are undefined on a LAN address
