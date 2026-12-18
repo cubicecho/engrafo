@@ -64,7 +64,7 @@ export interface VisionConfig {
   /** Empty when none is stored, which a local server ignores. */
   apiKey: string;
   model: string;
-  /** How long one page may take. */
+  /** How long the model may go quiet on a page, the wait for its first word included. */
   requestTimeoutSeconds: number;
   /** The longest reply one page may get, in tokens. */
   maxResponseTokens: number;

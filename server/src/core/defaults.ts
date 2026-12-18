@@ -214,9 +214,10 @@ export const OCR_DEFAULTS: Readonly<OcrSettings> = Object.freeze({
  */
 export interface VisionSettings {
   /**
-   * How long one page may take, when the admin has not said. A page is a prefill of several
-   * thousand image tokens: seconds on a GPU, minutes on a CPU build, and a timeout sized for chat
-   * abandons the prefill just before it pays off.
+   * How long the model may go quiet on a page, the wait for its first word included, when the admin
+   * has not said. A page is a prefill of several thousand image tokens before that first word:
+   * seconds on a GPU, minutes on a CPU build, and a timeout sized for chat abandons the prefill just
+   * before it pays off.
    */
   requestTimeoutSeconds: number;
   /** The shortest per-page timeout the settings accept. */
@@ -625,7 +626,7 @@ export interface MergeSuggestionSettings {
   aiRetryMinutes: number;
   /** The longest reply the model may write about one step, in tokens. Room for a model that thinks first. */
   aiMaxResponseTokens: number;
-  /** How long one answer may take, in seconds, when the admin's own timeout is longer. */
+  /** How long the model may go quiet on one answer, in seconds, when the admin's own timeout is longer. */
   aiRequestTimeoutSeconds: number;
   /** The longest reason kept from the model's answer, in characters. It is read on a card. */
   aiReasonMaxChars: number;
@@ -743,7 +744,7 @@ export interface TitleSuggestionSettings {
   titleMaxChars: number;
   /** The longest reply the model may write, in tokens. Room for a model that thinks before a short answer. */
   maxResponseTokens: number;
-  /** How long the model may take, in seconds, when the admin's own timeout is longer: someone is waiting on the button. */
+  /** How long the model may go quiet, in seconds, when the admin's own timeout is longer: someone is waiting on the button. */
   requestTimeoutSeconds: number;
 }
 

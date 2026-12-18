@@ -31,7 +31,8 @@ export const visionSettings = pgTable(
     // With `auto`, the model reads in OCR's place: ocrmypdf is not run, so a page is not read twice.
     // A document then has no PDF/A archive, and the model is shown the original.
     skipOcr: boolean('skip_ocr').notNull().default(false),
-    // How long one page may take. Null is VISION_DEFAULTS.requestTimeoutSeconds.
+    // How long the model may go quiet on a page, the wait for its first word included. Null is
+    // VISION_DEFAULTS.requestTimeoutSeconds.
     requestTimeoutSeconds: integer('request_timeout_seconds'),
     // The longest reply one page may get, in tokens. Null is VISION_DEFAULTS.pageMaxTokens.
     maxResponseTokens: integer('max_response_tokens'),

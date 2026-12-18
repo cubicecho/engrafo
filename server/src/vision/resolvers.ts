@@ -63,7 +63,7 @@ const VISION_SDL = parse(`
     auto: Boolean!
     "With auto on: the model reads in OCR's place, so ocrmypdf does not read the page first and no PDF/A archive is written."
     skipOcr: Boolean!
-    "How long one page may take, in seconds."
+    "How long the model may go quiet on a page, the wait for its first word included, in seconds."
     requestTimeoutSeconds: Int!
     "The longest reply one page may get, in tokens."
     maxResponseTokens: Int!
@@ -297,11 +297,11 @@ const settingsInputSchema = z
       .int()
       .min(
         VISION_DEFAULTS.minRequestTimeoutSeconds,
-        `A page may take at least ${VISION_DEFAULTS.minRequestTimeoutSeconds} seconds.`,
+        `The model may go quiet for at least ${VISION_DEFAULTS.minRequestTimeoutSeconds} seconds.`,
       )
       .max(
         VISION_DEFAULTS.maxRequestTimeoutSeconds,
-        `A page may take at most ${VISION_DEFAULTS.maxRequestTimeoutSeconds} seconds.`,
+        `The model may go quiet for at most ${VISION_DEFAULTS.maxRequestTimeoutSeconds} seconds.`,
       )
       .nullish()
       .transform((value) => value ?? null),

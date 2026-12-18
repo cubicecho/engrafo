@@ -654,7 +654,7 @@ function VisionForm({ settings }: { settings: Settings }) {
                 integer
                 min={1}
                 placeholder={String(VISION_TIMEOUT_DEFAULT_SECONDS)}
-                description="How long one page may take before the read fails. A large model on a CPU is slow."
+                description="How long the model may go quiet on a page, the wait for its first word included, before the read fails. A large model on a CPU is slow."
                 validators={{
                   onChange: ({ value }) => (value !== null && value < 1 ? 'At least one second' : undefined),
                 }}

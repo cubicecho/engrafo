@@ -45,6 +45,17 @@ is fixed so a trap can no longer happen, remove its entry.
 - **Where:** `db/src/models/document-chunks.ts::SEARCH_TABLES`,
   `server/src/search/search.ts`
 
+### A streamed reply that stops early reads as a whole one
+
+- **Symptom:** a document's text ends mid-sentence after a read with the vision model, and
+  the step says it succeeded.
+- **Cause:** agent-core streams a side task. When the server or a proxy closes the stream
+  cleanly partway, `askReply` returns what arrived with `finishReason` undefined, and throws
+  nothing.
+- **Avoid it by:** treating an undefined `finishReason` as unfinished, as well as
+  `FinishReason.Length`, wherever the reply is stored.
+- **Where:** `server/src/pipeline/steps/vision.ts`, `server/src/vision/ask.ts::askTextQuestion`
+
 ### A word search that misses the index
 
 - **Symptom:** word searches get slow as the archive grows.
@@ -172,6 +183,16 @@ is fixed so a trap can no longer happen, remove its entry.
 - **Avoid it by:** keeping `node` and `dom` at `groupOrder: 0` and `storybook` at
   `groupOrder: 1`, and `fileParallelism: false` on the storybook project.
 - **Where:** `vitest.config.ts`, `app/vitest.config.ts`
+
+### An install writes a private registry into the lockfile
+
+- **Symptom:** `npm ci` fails in CI or the Docker build, fetching a package from a host
+  that only resolves on the owner's network.
+- **Cause:** where npm's `registry` is a local mirror, `npm install <package>` writes the
+  mirror's address as that package's `resolved` URL.
+- **Avoid it by:** reading the `package-lock.json` diff after an install, and pointing any
+  `resolved` back at `https://registry.npmjs.org/` (the `integrity` is the same).
+- **Where:** `package-lock.json`
 
 ## App
 
