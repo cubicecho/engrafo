@@ -84,14 +84,11 @@ The setup token is never logged or stored. Rules that are easy to break:
 - **An address a provider vouches for signs in to the account that has it**
   (the plugin sets `requireLocalEmailVerified: false`), so every provider can
   sign in as anyone it vouches for, which is why pairing is the admin's.
-- **`oidc_settings` is read only by the boot move** (`server/src/sso/migrate.ts`): a
-  pairing kept the old way moves its client to the new callback at the provider
-  (RFC 7592, on the origin it was paired on) and becomes a provider row, beside
-  the environment's if there is one (`providerIdFor` never hands out `oidc`). A
-  provider that refuses leaves the instance to pair again; one that can't be
-  reached keeps the row for the next start. The table is dropped in a later
-  release.
-- `sso_providers` and `oidc_settings` hold client secrets, so both are in
+- **There is no move from the old single pairing.** 5.0.0 moved the
+  `oidc_settings` row to `sso_providers` at boot; 6.0.0 dropped the table and
+  the move. An instance that skipped 5.0.0 pairs again. Don't add the move
+  back.
+- `sso_providers` holds client secrets, so it is in
   `SERVER_TABLES`, out of the GraphQL schema, and in the tenancy test's
   exclusions. The drizzle adapter maps `ssoProvider` onto `sso_providers`.
 

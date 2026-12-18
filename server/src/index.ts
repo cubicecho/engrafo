@@ -41,7 +41,6 @@ import { STEPS } from './pipeline/step-list.ts';
 import { detectOcr } from './pipeline/steps/ocr.ts';
 import { detectThumbnailTools } from './pipeline/thumbnail.ts';
 import { createLocalEmbedder } from './search/embedder.ts';
-import { movePairing, PairingMove } from './sso/migrate.ts';
 import { checkBuckets } from './storage/check.ts';
 import { S3_PROVIDER_PRESETS } from './storage/providers.ts';
 import { createS3Storage } from './storage/s3.ts';
@@ -150,20 +149,6 @@ const trashPurger = createTrashPurger({ db, storage, config: trashConfig() });
 // Always on: rescores a user's suggested merges once their documents stop finishing for a while.
 const mergeSuggester = createMergeSuggester({ db, storage, events });
 
-// After migrate, and before the auth instance: a pairing kept the old way moves to the
-// providers table, so the pairing plugin trusts it from the first request.
-const pairing = await movePairing(db);
-if (pairing.move === PairingMove.Moved) {
-  console.log(`[sso] moved the paired OIDC provider to the providers table as "${pairing.providerId}"`);
-} else if (pairing.move === PairingMove.Dropped) {
-  console.warn(
-    `[sso] the paired OIDC provider could not be moved, so it is unpaired: ${pairing.reason} Pair it again.`,
-  );
-} else if (pairing.move === PairingMove.Deferred) {
-  console.warn(
-    `[sso] the paired OIDC provider could not be moved yet (${pairing.reason}); trying again at the next start.`,
-  );
-}
 // The environment's provider is passed here and nowhere else: the plugin keeps its row in step with it.
 const pinned = oidcConfig();
 const auth = createAuth(db, { pinned, startedAt });

@@ -45,7 +45,7 @@ types as it loads each file.
 | `server/src/http/` | The Express side: `createApp` (`app.ts`), `/healthz` (`health.ts`), shutdown (`shutdown.ts`), the OIDC browser legs (`sso.ts`), forwarded headers and the public origin (`forwarded.ts`, `origin.ts`), and the SPA (`static.ts`) |
 | `server/src/graphql/` | The served schema: the Yoga handler, `createSchema` (`build-schema.ts`), row scope and switched-off writes (`tenancy.ts`), and the SDL printer for codegen (`write-schema.ts`) |
 | `server/src/auth/` | Who the caller is and how they sign in: better-auth, the admin and the setup window, the session store, the sign-in throttle, and the auth resolvers |
-| `server/src/sso/` | OIDC providers over the pairing plugin, and the boot move from `oidc_settings` |
+| `server/src/sso/` | OIDC providers over the pairing plugin |
 | `server/src/api-keys/` | Listing, making and revoking the caller's API keys |
 | `server/src/documents/` | How a document comes into being (`create.ts`), the document mutations CRUD cannot express, and duplicates |
 | `server/src/folders/` | The name rule and its lock (`names.ts`), and folder writes |
@@ -82,7 +82,7 @@ types as it loads each file.
 
 | Folder | Holds |
 |---|---|
-| `db/src/models/` | One file per table group: users, documents, folders, processing steps, document chunks, saved searches, merge suggestions, vision settings, SSO providers, `oidc_settings` (read only by the boot move), and better-auth's tables |
+| `db/src/models/` | One file per table group: users, documents, folders, processing steps, document chunks, saved searches, merge suggestions, vision settings, SSO providers, and better-auth's tables |
 | `db/src/` | The schema index, `relations.ts` (what drizzle-graphql reads), defaults, `waitForDatabase`, `requiresSsl`, the connection |
 | `db/drizzle/` | Generated migrations |
 
