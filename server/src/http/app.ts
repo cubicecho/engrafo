@@ -1,4 +1,5 @@
 import type { DB } from '@cubicecho/engrafo-db';
+import { createStaticHandler } from '@cubicecho/server-kit/http';
 import express, { type Express } from 'express';
 import type { Auth } from '../auth/better-auth.ts';
 import type { RateLimiter } from '../auth/rate-limit.ts';
@@ -14,7 +15,6 @@ import type { Embedder } from '../search/embedder.ts';
 import type { StorageSet } from '../storage/s3.ts';
 import { checkHealth } from './health.ts';
 import { mountSso } from './sso.ts';
-import { createStaticHandler } from './static.ts';
 
 /** Where the liveness probe answers. */
 export const HEALTH_PATH = '/healthz';
@@ -73,7 +73,11 @@ export function createApp({ staticDir, backups = createBackups(), mcp, ...deps }
   mountExport(app, { db: graphqlDeps.db, storage: graphqlDeps.storage, links: backups.links });
   if (staticDir !== undefined) {
     const serveStatic = createStaticHandler(staticDir);
-    app.use((req, res) => serveStatic(req, res));
+    app.use((req, res) => {
+      // The kit's handler sets its own cache-control on a file it serves, and none on a 404 or a 500.
+      res.setHeader('cache-control', 'no-store');
+      serveStatic(req, res);
+    });
   }
   return app;
 }

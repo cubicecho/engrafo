@@ -6,20 +6,6 @@ is fixed so a trap can no longer happen, remove its entry.
 
 ## Storage
 
-### The bucket answers no CORS unless told to
-
-- **Symptom:** uploads fail in the browser, and the text tab stays empty, while every
-  server-side call and every test passes.
-- **Cause:** the page and the bucket are on different origins, so the presigned PUT and the
-  text fetch are cross-origin. RustFS answers no CORS by default.
-- **Avoid it by:** keeping `RUSTFS_CORS_ALLOWED_ORIGINS: "*"` in every compose file (the
-  signed URL is the credential, and neither request carries cookies). Every other provider
-  needs a CORS rule on the bucket itself; the README's "Object storage" section has one per
-  provider. The same files empty `RUSTFS_OBS_LOG_DIRECTORY`, which puts RustFS's log on
-  stdout.
-- **Where:** `docker-compose.yml`, `docker-compose.dev.yml`, `docker-compose.quickstart.yml`
-  · Tracked as: a test that the compose files set it (follow-up).
-
 ### Services other than RustFS refuse the SDK's defaults
 
 - **Symptom:** B2 or an older MinIO refuses uploads or deletes with a checksum error, or a
@@ -49,16 +35,6 @@ is fixed so a trap can no longer happen, remove its entry.
 
 ## Server code
 
-### A new read of `documents` shows trashed documents
-
-- **Symptom:** a document the user deleted still appears in a list, a count or a search.
-- **Cause:** only generated reads are filtered by the `documents` scope. A hand-written read
-  sees trashed rows unless it says otherwise.
-- **Avoid it by:** adding `notTrashed()` to every new query on `documents`, and to any query
-  that reaches documents through a join or a subquery.
-- **Where:** `server/src/trash/trash.ts::notTrashed` · Tracked as: a lint or test that
-  every read of `documents` uses it (follow-up).
-
 ### Passages are not scoped by tenancy
 
 - **Symptom:** a new read of passages returns other users' text.
@@ -68,6 +44,17 @@ is fixed so a trap can no longer happen, remove its entry.
   going through the `documents` subquery so `notTrashed()` applies.
 - **Where:** `db/src/models/document-chunks.ts::SEARCH_TABLES`,
   `server/src/search/search.ts`
+
+### A streamed reply that stops early reads as a whole one
+
+- **Symptom:** a document's text ends mid-sentence after a read with the vision model, and
+  the step says it succeeded.
+- **Cause:** agent-core streams a side task. When the server or a proxy closes the stream
+  cleanly partway, `askReply` returns what arrived with `finishReason` undefined, and throws
+  nothing.
+- **Avoid it by:** treating an undefined `finishReason` as unfinished, as well as
+  `FinishReason.Length`, wherever the reply is stored.
+- **Where:** `server/src/pipeline/steps/vision.ts`, `server/src/vision/ask.ts::askTextQuestion`
 
 ### A word search that misses the index
 
@@ -166,6 +153,27 @@ is fixed so a trap can no longer happen, remove its entry.
 - **Avoid it by:** writing no comments in it.
 - **Where:** `biome.json`
 
+### `npm run check` fails in a fresh checkout
+
+- **Symptom:** `npm run check` stops at codegen with "DATABASE_URL is required", before
+  Biome or tsc run.
+- **Cause:** codegen prints the schema by importing the server, and `@cubicecho/engrafo-db`
+  reads `DATABASE_URL` when it is imported. A new worktree has no `.env`.
+- **Avoid it by:** copying `.env.example` to `.env`, or setting any `DATABASE_URL` for the
+  run: codegen never connects.
+- **Where:** `db/src/index.ts`, `server/src/graphql/write-schema.ts`
+
+### A Biome override turns the linter back on for vendored files
+
+- **Symptom:** `npx biome ci .` reports errors in `app/src/components/ui/` and the other
+  vendored files after a new override is added.
+- **Cause:** overrides apply in order, and one that sets linter rules for a path also
+  enables the linter there, undoing the vendored files' `"linter": { "enabled": false }`
+  when it comes after it.
+- **Avoid it by:** putting a new override that covers vendored paths before the vendored
+  files' override, as the `noJsRestrictedProperties` one for `app/` is.
+- **Where:** `biome.json`
+
 ### PGlite times out beside the browser tests
 
 - **Symptom:** a database `beforeEach` times out, or a Storybook run dies with "browser
@@ -176,19 +184,17 @@ is fixed so a trap can no longer happen, remove its entry.
   `groupOrder: 1`, and `fileParallelism: false` on the storybook project.
 - **Where:** `vitest.config.ts`, `app/vitest.config.ts`
 
+### An install writes a private registry into the lockfile
+
+- **Symptom:** `npm ci` fails in CI or the Docker build, fetching a package from a host
+  that only resolves on the owner's network.
+- **Cause:** where npm's `registry` is a local mirror, `npm install <package>` writes the
+  mirror's address as that package's `resolved` URL.
+- **Avoid it by:** reading the `package-lock.json` diff after an install, and pointing any
+  `resolved` back at `https://registry.npmjs.org/` (the `integrity` is the same).
+- **Where:** `package-lock.json`
+
 ## App
-
-### Browser crypto and clipboard are undefined on a LAN address
-
-- **Symptom:** `… is not a function` in a click handler on a self-hosted instance, never in
-  dev.
-- **Cause:** `http://nas.local:3004` is not a secure context (only HTTPS and `localhost`
-  are), so `crypto.randomUUID`, `crypto.subtle`, `navigator.clipboard` and the rest are
-  undefined. Vite serves dev on `localhost`, which is.
-- **Avoid it by:** using `clientId()` instead of `crypto.randomUUID()`, and a feature check
-  for anything else in that family.
-- **Where:** `app/src/lib/id.ts::clientId` · Tracked as: a Biome rule banning them in
-  `app/` (follow-up).
 
 ### Windows uploads a CSV as an Excel file
 

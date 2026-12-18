@@ -195,7 +195,8 @@ describe('suggestDocumentTitle', () => {
   });
 
   it('says so when the model does not answer', async () => {
-    await setUpModel(() => ({ status: 500 }));
+    // A 400 rather than a 5xx: agent-core retries a 5xx, and counting its retries tests agent-core.
+    await setUpModel(() => ({ status: 400 }));
     const a = await seed('a', { text: 'a' });
     const error = await client().expectError(SUGGEST, { ids: [a] });
     expect(error.code).toBe(ErrorCode.BadUserInput);

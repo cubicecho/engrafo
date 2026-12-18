@@ -27,6 +27,7 @@ preferences for this project.
 | Auth | `better-auth` and its plugins (magic link, `@better-auth/api-key`, `@better-auth/sso`, `@cubicecho/better-auth-oidc-pairing`) | `jose` in app code, hand-rolled tokens | [0007](decisions/0007-better-auth-through-graphql.md). `jose` is a dev dependency for tests only |
 | Object storage | `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` | `minio`, provider SDKs | Any S3-compatible service is a preset (`server/src/storage/providers.ts`) |
 | Model calls | `@cubicecho/agent-core` (`server/src/vision/ask.ts`) | Calling `openai` directly | It owns endpoint probing, key handling and retries without a refused parameter |
+| HTTP plumbing | `@cubicecho/server-kit/http` (so far only `createStaticHandler`, which serves the built client) | A handler of Engrafo's own | Code two cubicecho servers need lives in the kit; its handler answers 500 for a file it cannot read and 404 for a missing hashed bundle |
 | MCP | `@cubicecho/mcp-host` | The MCP SDK's server directly | It serves both protocol eras on one URL |
 | File type sniffing | `file-type`, through `server/src/pipeline/mime.ts::sniffMimeType` | Trusting the extension or the browser's type | |
 | Zip and gzip | `fflate` | `jszip`, `node:zlib` streams for zips | In-process EPUB reading and `.tar.gz` imports |
@@ -55,7 +56,7 @@ preferences for this project.
   enums in the app.
 - Every log line starts with its `[subsystem]` tag: `[server]`, `[db]`, `[storage]`,
   `[auth]`, `[sso]`, `[trash]`, `[pipeline]`, `[ocr]`, `[vision]`, `[watch]`, `[backup]`, `[mcp]`, `[thumbnail]`,
-  `[merge-suggestions]`, `[preflight]`. No emoji.
+  `[merge-suggestions]`, `[preflight]`, `[static]`. No emoji.
 - The app is built by `server/src/http/app.ts::createApp` and booted by
   `server/src/index.ts`, the only file that opens a port, a connection or a signal handler.
 - A story lives next to its component and has a `play` function; there are none under

@@ -42,4 +42,5 @@ naming the variable; it never stops the server.
 
 ## The bucket has to answer CORS, and RustFS does not unless told to
 
-Every compose file sets `RUSTFS_CORS_ALLOWED_ORIGINS: "*"`; see [traps](../traps.md).
+Every compose file sets `RUSTFS_CORS_ALLOWED_ORIGINS: "*"`, and
+`server/src/__tests__/storage/compose-cors.test.ts` fails on one that does not.

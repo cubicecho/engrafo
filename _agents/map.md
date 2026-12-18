@@ -42,10 +42,10 @@ types as it loads each file.
 | Folder | Holds |
 |---|---|
 | `server/src/core/` | What every folder reads and no one concept owns: boot guards (`preflight.ts`, imported first), env vars (`config.ts`), tunables (`defaults.ts`), unit conversions and `HttpStatus` (`wire.ts`), API errors and `requireAuth` (`errors.ts`), zod checks (`validation.ts`), a counting semaphore (`limiter.ts`), the GraphQL context (`context.ts`), and `.env` loading for codegen (`preload-env.ts`) |
-| `server/src/http/` | The Express side: `createApp` (`app.ts`), `/healthz` (`health.ts`), shutdown (`shutdown.ts`), the OIDC browser legs (`sso.ts`), forwarded headers and the public origin (`forwarded.ts`, `origin.ts`), and the SPA (`static.ts`) |
+| `server/src/http/` | The Express side: `createApp` (`app.ts`), `/healthz` (`health.ts`), shutdown (`shutdown.ts`), the OIDC browser legs (`sso.ts`), forwarded headers and the public origin (`forwarded.ts`, `origin.ts`). The SPA is served by `createStaticHandler` from `@cubicecho/server-kit/http` |
 | `server/src/graphql/` | The served schema: the Yoga handler, `createSchema` (`build-schema.ts`), row scope and switched-off writes (`tenancy.ts`), and the SDL printer for codegen (`write-schema.ts`) |
 | `server/src/auth/` | Who the caller is and how they sign in: better-auth, the admin and the setup window, the session store, the sign-in throttle, and the auth resolvers |
-| `server/src/sso/` | OIDC providers over the pairing plugin, and the boot move from `oidc_settings` |
+| `server/src/sso/` | OIDC providers over the pairing plugin |
 | `server/src/api-keys/` | Listing, making and revoking the caller's API keys |
 | `server/src/documents/` | How a document comes into being (`create.ts`), the document mutations CRUD cannot express, and duplicates |
 | `server/src/folders/` | The name rule and its lock (`names.ts`), and folder writes |
@@ -82,7 +82,7 @@ types as it loads each file.
 
 | Folder | Holds |
 |---|---|
-| `db/src/models/` | One file per table group: users, documents, folders, processing steps, document chunks, saved searches, merge suggestions, vision settings, SSO providers, `oidc_settings` (read only by the boot move), and better-auth's tables |
+| `db/src/models/` | One file per table group: users, documents, folders, processing steps, document chunks, saved searches, merge suggestions, vision settings, SSO providers, and better-auth's tables |
 | `db/src/` | The schema index, `relations.ts` (what drizzle-graphql reads), defaults, `waitForDatabase`, `requiresSsl`, the connection |
 | `db/drizzle/` | Generated migrations |
 
@@ -93,6 +93,9 @@ types as it loads each file.
 | The linter and formatter shall leave vendored cubeui files as published. | `biome.json` (an override turns both off for `app/src/components/ui/`, `app/src/components/*.tsx` and the vendored files in `app/src/lib/`) |
 | The `db` package shall depend on no other package of this repo. | `db/package.json` (its dependencies) |
 | Every table in the GraphQL schema shall have a row scope. | `server/src/__tests__/graphql/tenancy.test.ts` |
+| Every compose file shall let any origin reach RustFS. | `server/src/__tests__/storage/compose-cors.test.ts` |
+| App code shall not call `randomUUID`, `crypto.subtle` or `navigator.clipboard` directly. | `biome.json` (`nursery/noJsRestrictedProperties`, in an override for `app/`) |
+| A hand-written read of `documents` shall leave trashed rows out, or say why not. | `server/src/__tests__/trash/reads.test.ts` (with `server/src/__tests__/source-reads.ts`) |
 
 ## Entry points
 

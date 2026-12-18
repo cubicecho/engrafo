@@ -14,10 +14,11 @@
     "@aws-sdk/s3-request-presigner": "^3.1156.0",
     "@better-auth/api-key": "^1.7.28",
     "@better-auth/sso": "^1.7.28",
-    "@cubicecho/agent-core": "^4.16.0",
-    "@cubicecho/better-auth-oidc-pairing": "^1.1.0",
+    "@cubicecho/agent-core": "^7.5.0",
+    "@cubicecho/better-auth-oidc-pairing": "^1.2.1",
     "@cubicecho/engrafo-db": "*",
-    "@cubicecho/mcp-host": "^1.0.0",
+    "@cubicecho/mcp-host": "^1.7.0",
+    "@cubicecho/server-kit": "^0.33.0",
     "@huggingface/transformers": "^4.3.1",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
@@ -38,6 +39,8 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.4.0",
     "@types/express": "^5.0.6",
-    "jose": "^6.2.13"
+    "jose": "^6.2.13",
+    "oxc-parser": "^0.127.0",
+    "yaml": "^2.9.1"
   }
 }

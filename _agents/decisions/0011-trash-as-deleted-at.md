@@ -31,5 +31,5 @@ itself if the name was taken since. Purges run after `TRASH_RETENTION_DAYS`.
 ### Consequences
 
 * Good, because a delete can be undone for 30 days.
-* Bad, because every new hand-written read of `documents` must use `notTrashed()`, and
-  nothing checks that it does.
+* Bad, because every new hand-written read of `documents` must use `notTrashed()`.
+  `server/src/__tests__/trash/reads.test.ts` fails on one that does not.

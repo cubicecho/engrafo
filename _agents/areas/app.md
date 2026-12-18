@@ -41,8 +41,12 @@ nothing until it is asked.
 
 ## The browser is not in a secure context
 
-Use `app/src/lib/id.ts::clientId`, not `crypto.randomUUID()`; see
-[traps](../traps.md).
+A LAN address over plain HTTP is not one, so `crypto.randomUUID`, `crypto.subtle` and
+`navigator.clipboard` are undefined there, while dev on `localhost` has them. Use
+`app/src/lib/id.ts::clientId`, not `crypto.randomUUID()`, and feature-check the rest in
+`app/src/lib/`. Biome's `noJsRestrictedProperties` (an override in `biome.json`) refuses all
+three in `app/` outside `app/src/lib/id.ts`. It is a nursery rule, so a Biome upgrade may
+rename it.
 
 ## The chrome is cubeui's chrome
 

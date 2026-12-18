@@ -135,6 +135,15 @@ large archive takes a while, and search answers from what is done so far. On a
 Postgres you run yourself, install pgvector and run `CREATE EXTENSION vector;`
 as a superuser first.
 
+**Upgrading from a release before 5.0.0 (the OIDC pairing plugin) with a
+provider paired from the app:** start 5.0.0 once first, so it moves the pairing
+to the providers table, then upgrade further. Version 6.0.0 drops the old table
+without reading it, so a pairing that was never moved (an instance that skips
+5.0.0, or one whose provider was unreachable at its last 5.x boot) is lost: sign
+in with a magic link from the server log, or the environment's provider, and
+pair it again in **Settings → Sign-in**. A provider set in the environment
+(`OIDC_ISSUER`) is not affected.
+
 ### Coming from a MinIO install
 
 Earlier versions of this file ran MinIO. RustFS cannot read a MinIO data
@@ -373,9 +382,8 @@ it, read-only, with its redirect URI.
 > environment's provider's redirect URI changed from
 > `<APP_URL>/api/auth/callback/oidc` to `<APP_URL>/api/auth/sso/callback/oidc`.
 > Register the new one at your provider, or sign-in fails with a redirect URI
-> mismatch. A provider paired from the app is moved over by itself at the first
-> boot (its client is updated at the provider); one that refuses has to be
-> paired again, and the log says so.
+> mismatch. A provider paired from the app is not moved over by this release:
+> see the upgrade note under [Quickstart](#quickstart) above.
 
 Every provider can sign in as any address it vouches for, so add only providers
 you trust. Someone signing in this way gets the account with that address, or a
