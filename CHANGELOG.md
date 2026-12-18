@@ -1,3 +1,22 @@
+# [6.0.0](https://github.com/cubicecho/engrafo/compare/v5.1.1...v6.0.0) (2026-12-18)
+
+* feat!: drop oidc_settings and the boot move from it ([119eda1](https://github.com/cubicecho/engrafo/commit/119eda15ba9707aedbc99f9878f22b7b77c0f338))
+
+### Bug Fixes
+
+* answer 500 for a static file that cannot be read, instead of exiting ([2c7e0f0](https://github.com/cubicecho/engrafo/commit/2c7e0f0ee8cb5931fbbc2ac46db51b2f6e1503ea)), closes [#95](https://github.com/cubicecho/engrafo/issues/95) [#94](https://github.com/cubicecho/engrafo/issues/94)
+* **deps:** upgrade @cubicecho/agent-core to 7 ([ec4bd8a](https://github.com/cubicecho/engrafo/commit/ec4bd8ab9da0ca84437a98d6ff81894e4b528860))
+* **vision:** refuse a page whose reply ends before the model is done ([16da374](https://github.com/cubicecho/engrafo/commit/16da374f0325f0dcf787dea88c8c4d5d970d8a42))
+* **vision:** say the timeout is how long the model may go quiet ([5ca79a2](https://github.com/cubicecho/engrafo/commit/5ca79a2ae7e2784b87eee105693516276b45804e))
+
+### BREAKING CHANGES
+
+* oidc_settings is dropped without being read. An instance
+  upgrading from before 5.0.0 with a provider paired from the app, or one whose
+  provider was unreachable at its last 5.x boot, loses that pairing: start
+  5.0.0 once first, or sign in by magic link and pair it again in
+  Settings -> Sign-in. A provider set by OIDC_ISSUER is not affected.
+
 ## [5.1.1](https://github.com/cubicecho/engrafo/compare/v5.1.0...v5.1.1) (2026-12-17)
 
 ### Bug Fixes
