@@ -84,11 +84,14 @@ Every source folder, entry point, outside system, generated path and deployment 
 - [Vision](_agents/vision.md): what this is for, and what it won't do.
 - [Domain model](_agents/domain-model.md): concepts, actors, invariants, glossary.
 - [Map](_agents/map.md): where things are, and where it runs.
+- [Constraints](_agents/constraints.md): limits and targets every change must keep.
 - [Decisions](_agents/decisions/): why things are the way they are.
 - [Conventions](_agents/conventions.md): where this project differs from the shared
   coding standards. These override them.
 - [Traps](_agents/traps.md): read before changing storage, OCR and the Docker image,
   reads of `documents` or passages, boot, auth, the test setup, or the app shell.
+- [Security](_agents/security.md): read before changing input handling, permissions or
+  secrets.
 - [Ledger](_agents/coding-standards-todos.md): open findings from the standards pass.
 
 The rules for each area, read before changing it:

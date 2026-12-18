@@ -166,6 +166,16 @@ is fixed so a trap can no longer happen, remove its entry.
 - **Avoid it by:** writing no comments in it.
 - **Where:** `biome.json`
 
+### `npm run check` fails in a fresh checkout
+
+- **Symptom:** `npm run check` stops at codegen with "DATABASE_URL is required", before
+  Biome or tsc run.
+- **Cause:** codegen prints the schema by importing the server, and `@cubicecho/engrafo-db`
+  reads `DATABASE_URL` when it is imported. A new worktree has no `.env`.
+- **Avoid it by:** copying `.env.example` to `.env`, or setting any `DATABASE_URL` for the
+  run: codegen never connects.
+- **Where:** `db/src/index.ts`, `server/src/graphql/write-schema.ts`
+
 ### PGlite times out beside the browser tests
 
 - **Symptom:** a database `beforeEach` times out, or a Storybook run dies with "browser
