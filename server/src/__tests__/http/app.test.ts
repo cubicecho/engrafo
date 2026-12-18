@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +24,10 @@ import {
 
 const INDEX_HTML = '<!doctype html><title>Engrafo</title>';
 const BUNDLE = 'console.log("bundle")';
+/** A file in the client folder that the server may not read: mode 000. */
+const LOCKED_FILE = 'locked.txt';
+const NO_PERMISSIONS = 0o000;
+const OWNER_READ_WRITE = 0o600;
 
 describe('createApp', () => {
   let server: Server;
@@ -44,6 +48,8 @@ describe('createApp', () => {
     await mkdir(join(staticDir, 'assets'));
     await writeFile(join(staticDir, 'index.html'), INDEX_HTML);
     await writeFile(join(staticDir, 'assets', 'index-abc123.js'), BUNDLE);
+    await writeFile(join(staticDir, LOCKED_FILE), 'secret');
+    await chmod(join(staticDir, LOCKED_FILE), NO_PERMISSIONS);
 
     const db = await createTestDb();
     const app = createApp({
@@ -70,6 +76,7 @@ describe('createApp', () => {
 
   afterAll(async () => {
     await new Promise((resolve) => server.close(resolve));
+    await chmod(join(staticDir, LOCKED_FILE), OWNER_READ_WRITE);
     await rm(staticDir, { recursive: true, force: true });
   });
 
@@ -147,6 +154,16 @@ describe('createApp', () => {
     const response = await fetch(`${origin}/..%2f..%2fetc%2fpasswd`);
 
     expect(await response.text()).toBe(INDEX_HTML);
+  });
+
+  // Root reads a mode-000 file, so this cannot be staged as root (the Docker test stage).
+  it.skipIf(process.getuid?.() === 0)('answers 500 for a file it cannot read, and keeps serving', async () => {
+    const response = await fetch(`${origin}/${LOCKED_FILE}`);
+
+    expect(response.status).toBe(HttpStatus.InternalServerError);
+    const next = await fetch(`${origin}/auth/verify`);
+    expect(next.status).toBe(HttpStatus.Ok);
+    expect(await next.text()).toBe(INDEX_HTML);
   });
 });
 
