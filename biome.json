@@ -44,6 +44,34 @@
   "assist": { "actions": { "source": { "organizeImports": "on" } } },
   "overrides": [
     {
+      "includes": ["app/**", "!app/src/lib/id.ts", "!app/src/lib/id.test.ts"],
+      "linter": {
+        "rules": {
+          "nursery": {
+            "noJsRestrictedProperties": {
+              "level": "error",
+              "options": {
+                "entries": [
+                  {
+                    "property": "randomUUID",
+                    "message": "Undefined outside a secure context, such as a LAN address over plain HTTP. Use clientId() from @/lib/id."
+                  },
+                  {
+                    "property": "subtle",
+                    "message": "crypto.subtle is undefined outside a secure context, such as a LAN address over plain HTTP. Feature-check it in app/src/lib/ instead."
+                  },
+                  {
+                    "property": "clipboard",
+                    "message": "navigator.clipboard is undefined outside a secure context, such as a LAN address over plain HTTP. Feature-check it in app/src/lib/ instead."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": [
         "**/components/ui/**",
         "app/src/components/*.tsx",

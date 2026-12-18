@@ -93,6 +93,9 @@ types as it loads each file.
 | The linter and formatter shall leave vendored cubeui files as published. | `biome.json` (an override turns both off for `app/src/components/ui/`, `app/src/components/*.tsx` and the vendored files in `app/src/lib/`) |
 | The `db` package shall depend on no other package of this repo. | `db/package.json` (its dependencies) |
 | Every table in the GraphQL schema shall have a row scope. | `server/src/__tests__/graphql/tenancy.test.ts` |
+| Every compose file shall let any origin reach RustFS. | `server/src/__tests__/storage/compose-cors.test.ts` |
+| App code shall not call `randomUUID`, `crypto.subtle` or `navigator.clipboard` directly. | `biome.json` (`nursery/noJsRestrictedProperties`, in an override for `app/`) |
+| A hand-written read of `documents` shall leave trashed rows out, or say why not. | `server/src/__tests__/trash/reads.test.ts` (with `server/src/__tests__/source-reads.ts`) |
 
 ## Entry points
 

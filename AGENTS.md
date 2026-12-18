@@ -54,7 +54,7 @@ Every source folder, entry point, outside system, generated path and deployment 
 
 - Run `npm run check` before saying a change is done, and `npm run codegen` after a schema change.
 - Give every new table a `scope` entry in `server/src/graphql/tenancy.ts` ([API](_agents/areas/api.md)).
-- Add `notTrashed()` to every new read of `documents` ([traps](_agents/traps.md#a-new-read-of-documents-shows-trashed-documents)).
+- Add `notTrashed()` to every new read of `documents`; `server/src/__tests__/trash/reads.test.ts` fails on one without it.
 - Filter every read of `document_chunks` by the caller's `user_id` ([traps](_agents/traps.md#passages-are-not-scoped-by-tenancy)).
 - Add a new pipeline step at the end of `STEPS`, unless it produces text ([pipeline](_agents/areas/pipeline.md)).
 - Put a new `apt` dependency in both Docker stages ([traps](_agents/traps.md#the-ocr-test-passes-by-skipping-itself)).
@@ -76,7 +76,7 @@ Every source folder, entry point, outside system, generated path and deployment 
 - Add `--preserve-symlinks`, or move `import './core/preflight.ts';` from first in `server/src/index.ts` ([traps](_agents/traps.md)).
 - Write comments in `biome.json` ([traps](_agents/traps.md#comments-in-biomejson)).
 - Edit `app/src/components/ui/` or the vendored cubeui shells; they come from the registry ([app](_agents/areas/app.md)).
-- Use `crypto.randomUUID()` in `app/`; use `clientId()` ([traps](_agents/traps.md#browser-crypto-and-clipboard-are-undefined-on-a-lan-address)).
+- Use `crypto.randomUUID()` in `app/`; use `clientId()` ([app](_agents/areas/app.md#the-browser-is-not-in-a-secure-context)).
 - Delete `tenancy.test.ts` to make it pass.
 
 ## Project notes
