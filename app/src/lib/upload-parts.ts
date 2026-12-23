@@ -4,6 +4,8 @@ import { PART_UPLOAD_DEFAULTS, type PartUploadSettings } from '@/defaults';
 import { putToBucket, UploadRefusedError } from './upload';
 
 const HTTP_SERVER_ERROR_MIN = 500;
+/** The `extensions.code` of an error the server did not expect, which it answers with HTTP 200. */
+const SERVER_FAILURE_CODE = 'INTERNAL_SERVER_ERROR';
 
 /** One part of an upload, as the bucket acknowledged it. */
 export interface UploadedPart {
@@ -76,6 +78,7 @@ export interface UploadPartsOptions {
  * @param stallTimeoutSeconds - How long it may go without a byte sent, or an answer.
  * @returns The part's ETag.
  * @throws {@link MissingEtagError} When the bucket's CORS rule does not expose it.
+ * @throws `Error` When it stalls.
  */
 export const sendPart: SendPart = async (url, part, onProgress, signal, stallTimeoutSeconds) => {
   const stall = new AbortController();
@@ -105,7 +108,7 @@ export const sendPart: SendPart = async (url, part, onProgress, signal, stallTim
  * Whether trying again could go better.
  *
  * @param error - What the last try threw, from the bucket or from the server.
- * @returns False for an answer that will not change: a refusal, or an ETag the browser may not read.
+ * @returns True for a dropped call or a failure behind it, false for a refusal or an ETag the browser may not read.
  */
 function isWorthRetrying(error: unknown): boolean {
   if (error instanceof UploadRefusedError) {
@@ -114,8 +117,11 @@ function isWorthRetrying(error: unknown): boolean {
   if (ServerError.is(error)) {
     return error.statusCode >= HTTP_SERVER_ERROR_MIN;
   }
-  const isFinalAnswer = error instanceof MissingEtagError || CombinedGraphQLErrors.is(error);
-  return !isFinalAnswer;
+  if (CombinedGraphQLErrors.is(error)) {
+    return error.errors.some(({ extensions }) => extensions?.code === SERVER_FAILURE_CODE);
+  }
+  const hidesEtag = error instanceof MissingEtagError;
+  return !hidesEtag;
 }
 
 /**

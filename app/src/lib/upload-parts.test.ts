@@ -45,6 +45,10 @@ const hang = (_url: string, _part: Blob, _onProgress: (fraction: number) => void
 /** A server that takes the question and never answers it, whatever the signal says. */
 const neverAnswers = () => new Promise<never>(() => undefined);
 
+/** What Apollo Client throws for an error the server answered with, which comes with HTTP 200. */
+const serverError = (code: string) =>
+  new CombinedGraphQLErrors({ errors: [{ message: 'The server said no.', extensions: { code } }] });
+
 const partOf = (url: string) => Number(url.match(/part\/(\d+)/)?.[1]);
 
 describe('uploadParts', () => {
@@ -151,7 +155,7 @@ describe('uploadParts', () => {
   it.each([
     ['a refusal', new UploadRefusedError(403)],
     ['an ETag the browser may not read', new MissingEtagError()],
-    ['an answer from the server', new CombinedGraphQLErrors({ errors: [{ message: 'That upload is not there.' }] })],
+    ['a refusal by the server', serverError('NOT_FOUND')],
   ])('does not try again after %s', async (_name, error) => {
     let tries = 0;
     const { done } = upload(async (url, part, onProgress, signal) => {
@@ -252,6 +256,31 @@ describe('retryWhenDropped', () => {
     expect(answer).toBe('done');
     expect(work).toHaveBeenCalledTimes(2);
   });
+
+  it('tries again after a failure behind the server', async () => {
+    const signal = new AbortController().signal;
+    const work = vi.fn<() => Promise<string>>().mockRejectedValueOnce(serverError('INTERNAL_SERVER_ERROR'));
+    work.mockResolvedValue('done');
+
+    const answer = await retryWhenDropped(work, { signal, settings: NO_WAIT });
+
+    expect(answer).toBe('done');
+    expect(work).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['BAD_USER_INPUT', 'NOT_FOUND', 'UNAUTHENTICATED', 'CONFLICT'])(
+    'does not try again after the server answers %s',
+    async (code) => {
+      const signal = new AbortController().signal;
+      const refusal = serverError(code);
+      const work = vi.fn<() => Promise<string>>().mockRejectedValue(refusal);
+
+      const done = retryWhenDropped(work, { signal, settings: NO_WAIT });
+
+      await expect(done).rejects.toBe(refusal);
+      expect(work).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe('withTimeLimit', () => {
