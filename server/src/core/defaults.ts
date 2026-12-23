@@ -754,3 +754,27 @@ export const TITLE_SUGGESTION_DEFAULTS: Readonly<TitleSuggestionSettings> = Obje
   maxResponseTokens: 2048,
   requestTimeoutSeconds: 120,
 });
+
+/** Reading the tables out of a document's Markdown text. */
+export interface TableSettings {
+  /** The largest text tables are read from, in bytes. An ordinary one this size takes a second or two. */
+  maxTextBytes: number;
+  /**
+   * The most cells one document's tables may come to, blanks included. Rows are filled out to
+   * their header's width, so a small file with a very wide header could ask for billions.
+   */
+  maxCells: number;
+  /** When reading one document's tables is given up on. */
+  timeoutSeconds: number;
+  /** How many documents' tables are read at once, each on a thread of its own. */
+  concurrency: number;
+}
+
+/** The shipped values of `TableSettings`. */
+export const TABLE_DEFAULTS: Readonly<TableSettings> = Object.freeze({
+  // 512 KiB, which is also the most text the app shows.
+  maxTextBytes: 524_288,
+  maxCells: 100_000,
+  timeoutSeconds: 10,
+  concurrency: 2,
+});

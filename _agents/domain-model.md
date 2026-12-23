@@ -26,6 +26,7 @@ flowchart LR
   pipeline --> text[Text]
   pipeline --> fields[Document date and receipt]
   text --> passages[Passages]
+  text -. read when asked .-> tables[Tables]
   passages --> search[Search]
   doc --> folder[Folder]
   folder --> mcp[MCP client]
@@ -177,6 +178,14 @@ The searchable PDF/A that OCR makes from a scan, kept beside the original. Owner
 What Engrafo read from a document, as plain text or Markdown. Owner: `documents.content_key`
 in the text bucket and `documents.content_format`; written only by
 `server/src/pipeline/content.ts::storeContent`.
+
+#### Table
+
+A table in a document's text: its column names, its rows, and the heading it sits under.
+Engrafo reads it out of the text whenever it is asked for and never stores it, so it is
+only as right as the text is. Only text stored as Markdown has any, and not a web page's or
+an ebook's. Owner: `server/src/tables/find-tables.ts::findTables`, asked for by
+`documentTables`.
 
 #### Thumbnail
 
