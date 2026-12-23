@@ -25,7 +25,7 @@ preferences for this project.
 | GraphQL server | `graphql-yoga` on Express, the schema from `@vantreeseba/drizzle-graphql` | Apollo Server, hand-written CRUD | [0001](decisions/0001-graphql-schema-generated-from-drizzle.md) |
 | GraphQL client | Apollo Client 4, types from graphql-codegen | urql, hand-written fetches | |
 | Auth | `better-auth` and its plugins (magic link, `@better-auth/api-key`, `@better-auth/sso`, `@cubicecho/better-auth-oidc-pairing`) | `jose` in app code, hand-rolled tokens | [0007](decisions/0007-better-auth-through-graphql.md). `jose` is a dev dependency for tests only |
-| Object storage | `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` | `minio`, provider SDKs | Any S3-compatible service is a preset (`server/src/storage/providers.ts`) |
+| Object storage | `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner` and, for a file streamed from disk, `@aws-sdk/lib-storage` | `minio`, provider SDKs | Any S3-compatible service is a preset (`server/src/storage/providers.ts`) |
 | Model calls | `@cubicecho/agent-core` (`server/src/vision/ask.ts`) | Calling `openai` directly | It owns endpoint probing, key handling and retries without a refused parameter |
 | HTTP plumbing | `@cubicecho/server-kit/http` (so far only `createStaticHandler`, which serves the built client) | A handler of Engrafo's own | Code two cubicecho servers need lives in the kit; its handler answers 500 for a file it cannot read and 404 for a missing hashed bundle |
 | MCP | `@cubicecho/mcp-host` | The MCP SDK's server directly | It serves both protocol eras on one URL |

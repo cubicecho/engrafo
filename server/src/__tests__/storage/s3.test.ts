@@ -1,8 +1,12 @@
 import { createHash } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { S3Config } from '../../core/config.ts';
+import { STORAGE_DEFAULTS } from '../../core/defaults.ts';
 import { checkBuckets } from '../../storage/check.ts';
 import { createS3Storage, httpStatus, useContentMd5 } from '../../storage/s3.ts';
 import { createFakeStorage } from '../helpers.ts';
@@ -22,6 +26,21 @@ let endpoint: string;
 const seen: Seen[] = [];
 /** What the fake bucket answers a HEAD with. */
 let headStatus = 200;
+/** What the fake bucket answers a part with. */
+let partStatus = 200;
+
+/** The XML S3 answers a multipart upload's start and end with. */
+const CREATED_XML = '<InitiateMultipartUploadResult><UploadId>upload-1</UploadId></InitiateMultipartUploadResult>';
+const COMPLETED_XML = '<CompleteMultipartUploadResult><ETag>"whole"</ETag></CompleteMultipartUploadResult>';
+const DELETED_XML = '<DeleteResult></DeleteResult>';
+
+/** The body a POST is answered with, by what its query asks for. */
+function postAnswer(query: URLSearchParams): string {
+  if (query.has('uploads')) {
+    return CREATED_XML;
+  }
+  return query.has('uploadId') ? COMPLETED_XML : DELETED_XML;
+}
 
 beforeAll(async () => {
   server = createServer((request, response) => {
@@ -35,9 +54,14 @@ beforeAll(async () => {
         response.writeHead(headStatus).end();
         return;
       }
+      const { searchParams } = new URL(request.url ?? '', endpoint);
       if (request.method === 'POST') {
         response.writeHead(200, { 'content-type': 'application/xml' });
-        response.end('<?xml version="1.0" encoding="UTF-8"?><DeleteResult></DeleteResult>');
+        response.end(`<?xml version="1.0" encoding="UTF-8"?>${postAnswer(searchParams)}`);
+        return;
+      }
+      if (searchParams.has('partNumber')) {
+        response.writeHead(partStatus, { etag: `"part-${searchParams.get('partNumber')}"` }).end();
         return;
       }
       response.writeHead(204).end();
@@ -54,6 +78,7 @@ afterAll(async () => {
 beforeEach(() => {
   seen.length = 0;
   headStatus = 200;
+  partStatus = 200;
 });
 
 function config(): S3Config {
@@ -95,6 +120,65 @@ describe('delete', () => {
   it('sends nothing for no keys', async () => {
     await createS3Storage(config()).files.delete([]);
     expect(seen).toEqual([]);
+  });
+});
+
+describe('putFile', () => {
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'engrafo-s3-'));
+  });
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true });
+  });
+
+  /** A file of `bytes` letters, uploaded. */
+  async function upload(bytes: number) {
+    const path = join(dir, `${bytes}.pdf`);
+    await writeFile(path, 'a'.repeat(bytes));
+    await createS3Storage(config()).files.putFile('a/b', path, 'application/pdf');
+  }
+
+  /** What was asked for, in order of method and query, since parts are sent side by side. */
+  const requests = () =>
+    seen.map(({ method, url, body }) => ({ method, query: url.split('?')[1], bytes: body.length }));
+
+  const checksumHeaders = () =>
+    seen
+      .flatMap(({ headers }) => Object.keys(headers))
+      .filter((name) => /^x-amz-(checksum|sdk-checksum|trailer)/.test(name));
+
+  it('sends a small file as one PUT', async () => {
+    await upload(1024);
+    expect(requests()).toEqual([{ method: 'PUT', query: 'x-id=PutObject', bytes: 1024 }]);
+    expect(seen[0]?.headers['content-type']).toBe('application/pdf');
+    expect(checksumHeaders()).toEqual([]);
+  });
+
+  it('sends a large one in parts, never the whole file in one request', async () => {
+    const { filePartBytes } = STORAGE_DEFAULTS;
+    await upload(filePartBytes * 2 + 5);
+
+    const [create, ...rest] = seen;
+    const complete = rest.pop();
+    expect(create?.url).toContain('uploads');
+    expect(create?.headers['content-type']).toBe('application/pdf');
+    expect(rest.map(({ method, body }) => [method, body.length]).sort()).toEqual([
+      ['PUT', 5],
+      ['PUT', filePartBytes],
+      ['PUT', filePartBytes],
+    ]);
+    expect(complete?.method).toBe('POST');
+    expect(complete?.body).toContain('<PartNumber>3</PartNumber>');
+    expect(checksumHeaders()).toEqual([]);
+  });
+
+  it('drops the parts of an upload that fails', async () => {
+    partStatus = 403;
+    await expect(upload(STORAGE_DEFAULTS.filePartBytes + 1)).rejects.toThrow();
+    expect(seen.some(({ method, url }) => method === 'DELETE' && url.includes('uploadId=upload-1'))).toBe(true);
   });
 });
 

@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
@@ -13,6 +12,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { Upload } from '@aws-sdk/lib-storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { S3Config } from '../core/config.ts';
 import { STORAGE_DEFAULTS } from '../core/defaults.ts';
@@ -45,6 +45,7 @@ export interface Storage {
   getStream(key: string, range?: ByteRange): Promise<Readable>;
   download(key: string, path: string): Promise<void>;
   put(key: string, body: string | Uint8Array, contentType: string): Promise<void>;
+  /** Streams a file into the bucket, in parts when it is larger than `STORAGE_DEFAULTS.filePartBytes`. */
   putFile(key: string, path: string, contentType: string): Promise<void>;
   delete(keys: string[]): Promise<void>;
 }
@@ -261,10 +262,18 @@ function bucketStorage(client: S3Client, signer: S3Client, Bucket: string): Stor
     },
 
     async putFile(key, path, contentType) {
-      // Archives are at most a few times the original, which is capped by
-      // MAX_UPLOAD_BYTES, so buffering is simpler than a multipart upload.
-      const body = await readFile(path);
-      await client.send(new PutObjectCommand({ Bucket, Key: key, Body: body, ContentType: contentType }));
+      const body = createReadStream(path);
+      try {
+        await new Upload({
+          client,
+          params: { Bucket, Key: key, Body: body, ContentType: contentType },
+          partSize: STORAGE_DEFAULTS.filePartBytes,
+          queueSize: STORAGE_DEFAULTS.filePartConcurrency,
+        }).done();
+      } finally {
+        // An upload that fails part-way stops reading and leaves the file open.
+        body.destroy();
+      }
     },
 
     async delete(keys) {

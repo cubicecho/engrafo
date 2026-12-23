@@ -519,6 +519,13 @@ export interface StorageSettings {
   downloadUrlTtlMinutes: number;
   /** The most keys one delete call names. S3's own limit is a thousand. */
   deleteBatchSize: number;
+  /**
+   * How much of a file the server sends the bucket in one part, in bytes. A smaller file is one PUT. S3
+   * and Backblaze B2 refuse a part under 5 MiB that is not the last.
+   */
+  filePartBytes: number;
+  /** How many of a file's parts are sent at once. Each is held in memory while it is. */
+  filePartConcurrency: number;
 }
 
 /** The shipped values of `StorageSettings`. */
@@ -527,6 +534,9 @@ export const STORAGE_DEFAULTS: Readonly<StorageSettings> = Object.freeze({
   uploadUrlTtlMinutes: 15,
   downloadUrlTtlMinutes: 5,
   deleteBatchSize: 1000,
+  // 8 MiB.
+  filePartBytes: 8_388_608,
+  filePartConcurrency: 4,
 });
 
 /** Export and import: the whole archive as one tar, out and back in. */
