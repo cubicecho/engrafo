@@ -1036,6 +1036,28 @@ export const WithoutTables: Story = {
   },
 };
 
+/** Tables that could not be read keep their tab, which says why instead of looking like none. */
+export const TablesRefused: Story = {
+  parameters: {
+    apolloClient: {
+      resolvers: {
+        Query: {
+          document: () => document(MARKDOWN),
+          documentFileUrl: () => textUrl(TEXT),
+          documentTables: () => {
+            throw new Error('This text is too large to read tables from');
+          },
+          serverConfig: serverConfig(),
+        },
+      },
+    },
+  },
+  play: async ({ canvas }) => {
+    await openTab(canvas, 'Tables');
+    await expect(canvas.getByRole('alert')).toHaveTextContent('too large to read tables from');
+  },
+};
+
 /** Plain text cannot hold a table, so the server is not asked to look for one. */
 export const PlainTextIsNotAsked: Story = {
   parameters: {
