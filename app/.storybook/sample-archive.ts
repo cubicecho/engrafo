@@ -138,8 +138,8 @@ export function pageThumbnail(seed: number): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-/** S3's single-PUT ceiling, the server's default. */
-const SAMPLE_MAX_IMPORT_BYTES = 1_073_741_824;
+/** The server's default, 50 GiB. */
+const SAMPLE_MAX_IMPORT_BYTES = 53_687_091_200;
 
 type Resolvers = { Query?: Record<string, unknown>; Mutation?: Record<string, unknown> };
 

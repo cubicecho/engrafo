@@ -559,8 +559,8 @@ export interface BackupSettings {
 /** The shipped values of `BackupSettings`. */
 export const BACKUP_DEFAULTS: Readonly<BackupSettings> = Object.freeze({
   exportLinkTtlMinutes: 5,
-  // 1 GiB.
-  maxImportBytes: 1_073_741_824,
+  // 50 GiB.
+  maxImportBytes: 53_687_091_200,
   // 16 MiB.
   importPartBytes: 16_777_216,
   // 64 MiB.

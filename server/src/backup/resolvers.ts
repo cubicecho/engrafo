@@ -5,7 +5,7 @@ import { maxImportBytes } from '../core/config.ts';
 import type { Context } from '../core/context.ts';
 import { badInput, errorMessage, notFound, requireAuth } from '../core/errors.ts';
 import { parseOrThrow } from '../core/validation.ts';
-import { BYTES_PER_MEBIBYTE, HttpStatus, S3_MAX_PARTS } from '../core/wire.ts';
+import { BYTES_PER_GIBIBYTE, BYTES_PER_MEBIBYTE, HttpStatus, S3_MAX_PARTS } from '../core/wire.ts';
 import { httpStatus, importKey, importKeyPrefix } from '../storage/s3.ts';
 import { EXPORT_PATH } from './endpoint.ts';
 import { importArchive } from './import.ts';
@@ -107,6 +107,10 @@ const IMPORT_CONTENT_TYPE = 'application/x-tar';
 
 /** A size for the limit message, in the largest unit that keeps it whole enough to read. */
 function sizeLimitText(bytes: number): string {
+  const isWholeGibibytes = bytes % BYTES_PER_GIBIBYTE === 0;
+  if (isWholeGibibytes) {
+    return `${bytes / BYTES_PER_GIBIBYTE} GiB`;
+  }
   return `${Math.floor(bytes / BYTES_PER_MEBIBYTE)} MiB`;
 }
 

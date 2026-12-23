@@ -519,6 +519,7 @@ describe('backups', () => {
 
       const huge = await client.expectError(CREATE, { size: 1e15 });
       expect(huge.code).toBe(ErrorCode.BadUserInput);
+      expect(huge.message).toContain('50 GiB import limit');
       const empty = await client.expectError(CREATE, { size: 0 });
       expect(empty.code).toBe(ErrorCode.BadUserInput);
     });

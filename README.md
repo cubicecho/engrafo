@@ -203,7 +203,7 @@ domain.
 | `PORT` | `3004` | Port the server listens on. |
 | `DB_CONNECT_TIMEOUT_MS` | `60000` | How long boot waits for Postgres before giving up. |
 | `MAX_UPLOAD_BYTES` | `104857600` | Largest accepted upload, 100 MiB by default. |
-| `MAX_IMPORT_BYTES` | `1073741824` | Largest archive **Settings → Backup** imports, 1 GiB by default. The archive goes to the bucket in one PUT, which AWS caps at 5 GiB and B2 at 5 GB; uploading in parts is [#88](https://github.com/cubicecho/engrafo/issues/88). |
+| `MAX_IMPORT_BYTES` | `53687091200` | Largest archive **Settings → Backup** imports, 50 GiB by default. |
 | `OCR_ENABLED` | `true` | Set to `false` to turn OCR off. Also needs `ocrmypdf` on PATH — the image has it. |
 | `OCR_DEFAULT` | `true` | Whether the upload form's OCR toggle starts on. |
 | `OCR_LANGUAGES` | `eng` | Tesseract languages joined with `+` (`eng+deu`). Each needs its traineddata installed. |
