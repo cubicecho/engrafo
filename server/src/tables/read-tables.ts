@@ -24,8 +24,8 @@ const limit = createLimiter(TABLE_DEFAULTS.concurrency);
  * @throws {@link TablesTooLargeError} When they come to too many cells, or the time runs out.
  *
  * @remarks
- * The parser cannot be interrupted, and some short texts take it minutes: 16 KiB of unclosed `*`
- * is one. On the server's own thread that would stop every other request.
+ * The parser cannot be interrupted, and some short texts keep it busy for ten seconds or
+ * more: tens of KiB of unclosed `*` and `_`, for one. On the server's own thread that would stop every other request.
  */
 export async function readTables(
   text: string,
