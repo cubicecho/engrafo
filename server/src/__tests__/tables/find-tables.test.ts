@@ -83,4 +83,16 @@ describe('readTables', () => {
     clearInterval(ticker);
     expect(ticks).toBeGreaterThan(3);
   });
+
+  it('reads a one-column table that has a colon and no pipe', async () => {
+    const tables = await readTables('Item\n:-:\nLate payment');
+
+    expect(tables).toEqual([{ heading: null, header: ['Item'], rows: [['Late payment']] }]);
+  });
+
+  it('refuses text nested too deeply to walk', async () => {
+    const nested = `${'>'.repeat(16_000)} |`;
+
+    await expect(readTables(nested)).rejects.toThrow(TablesTooLargeError);
+  });
 });
