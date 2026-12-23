@@ -26,12 +26,15 @@ export fails as a download instead of saving short. Only the caller's rows are r
 `BACKUP_DEFAULTS.importPartBytes`, larger only where S3's 10,000 would not be enough. The app
 (`app/src/lib/upload-parts.ts::uploadParts`) sends three at a time and asks `signImportPart`
 for each URL right before the part goes: a URL works for 15 minutes and an upload may take
-hours, and a retry needs a new one. A part is tried again after a network error, a stall or a
-5xx, never after a 4xx, and so is `completeImportUpload`, which takes the parts' ETags: a try
-whose answer was lost may have worked, so completing answers true when the bucket no longer
-knows the upload but the archive is at its key. The app gives each of these
-calls a time limit (`PART_UPLOAD_DEFAULTS` in `app/src/defaults.ts`). `abortImportUpload` drops an upload that failed or was cancelled, and one already gone is a success, since the
-services disagree on a second abort. The server keeps no record of an upload, so a restart
+hours, and a retry needs a new one. A part is tried again after a network error, a stall, a 5xx
+from the bucket or an `INTERNAL_SERVER_ERROR` from the server, never after a refusal. So are
+`completeImportUpload`, which takes the parts' ETags, and `importArchive`. A try whose answer
+was lost may have worked, so both can be repeated: completing answers true when the bucket no
+longer knows the upload but the archive is at its key, and starting answers the caller's latest
+run when it is for that key. The app gives each of these calls a time limit
+(`PART_UPLOAD_DEFAULTS` in `app/src/defaults.ts`). `abortImportUpload` drops an upload that
+failed or was cancelled, and one already gone is a success, since the services disagree on a
+second abort. The server keeps no record of an upload, so a restart
 loses none; it recomputes a part's length from the size it is sent, and `importArchive` checks
 the stored size against the limit. A closed tab leaves the parts to the bucket's own cleanup
 rule (README, "Object storage").
@@ -42,7 +45,7 @@ rule (README, "Object storage").
 (capped by `MAX_IMPORT_BYTES`, default 50 GiB), described above; `importArchive(key)`
 refuses a key outside the caller's prefix as NOT_FOUND, starts a background run and
 returns at once; the app polls `latestImport`. A run is in memory (`server/src/backup/state.ts`), one
-at a time per user (a second is `CONFLICT`, since two would race the checksum check), and
+at a time per user (one for another key is `CONFLICT`, since two would race the checksum check), and
 the uploaded object is deleted when it ends. A run cut off by a restart is finished by
 importing the same archive again: it is idempotent by checksum. `server/src/backup/import.ts::importArchive` reads the tar in one pass (gunzipping a `.tar.gz`): `metadata.json`
 must be first, folders are made with the watcher's `ensureFolders` (found ignoring case,

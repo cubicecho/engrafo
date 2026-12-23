@@ -102,7 +102,12 @@ const PERCENT = 100;
 
 const { requestTimeoutSeconds, completeTimeoutSeconds } = PART_UPLOAD_DEFAULTS;
 
-/** The Apollo context that ends a request when a signal fires. */
+/**
+ * The Apollo context that ends a request when a signal fires.
+ *
+ * @param signal - Ends it.
+ * @returns The context, to pass as a call's `context`.
+ */
 function stoppedBy(signal: AbortSignal) {
   return { fetchOptions: { signal } };
 }
@@ -294,6 +299,20 @@ export function ImportCard({ maxImportBytes }: ImportCardProps) {
     }
   }
 
+  /** Starts reading an uploaded archive in, and shows the run. */
+  async function startRun(key: string, signal: AbortSignal) {
+    const start = () =>
+      withTimeLimit((stop) => startImport({ variables: { key }, context: stoppedBy(stop) }), {
+        signal,
+        timeoutSeconds: requestTimeoutSeconds,
+      });
+    // A try whose answer was lost may have started the run, and starting again then answers that run.
+    const { data } = await retryWhenDropped(start, { signal });
+    if (data) {
+      client.writeQuery({ query: LatestImport, data: { latestImport: data.importArchive } });
+    }
+  }
+
   async function importFile(file: PickedFile) {
     setError(undefined);
     if (file.size > maxImportBytes) {
@@ -306,10 +325,7 @@ export function ImportCard({ maxImportBytes }: ImportCardProps) {
         throw new Error('The browser did not hand over the file');
       }
       const key = await uploadArchive(file.name, file.blob, cancellation);
-      const started = await startImport({ variables: { key } });
-      if (started.data) {
-        client.writeQuery({ query: LatestImport, data: { latestImport: started.data.importArchive } });
-      }
+      await startRun(key, cancellation.signal);
     } catch (failure) {
       const wasCancelled = cancellation.signal.aborted;
       if (!wasCancelled) {

@@ -267,61 +267,76 @@ export const CancelledWhileSigning: Story = {
   },
 };
 
-const abortedAfterDrop = fn(() => ({ data: { abortImportUpload: true } }));
+const DROPPED = new TypeError('Failed to fetch');
+/** Longer than the wait before a second try. */
+const AFTER_A_RETRY = { timeout: 5000 };
+
+/** A server that takes an import whole, except that the first call of `droppedCall` gets no answer. */
+function droppingServer(droppedCall: typeof CompleteImportUpload | typeof StartImport) {
+  const aborted = fn(() => ({ data: { abortImportUpload: true } }));
+  const mocks = [
+    { request: { query: LatestImport }, result: { data: { latestImport: null } } },
+    {
+      request: { query: CreateImportUpload, variables: { sizeBytes: ARCHIVE_BYTES } },
+      result: {
+        data: {
+          createImportUpload: {
+            __typename: 'ImportUpload',
+            key: KEY,
+            uploadId: UPLOAD_ID,
+            partSizeBytes: PART_BYTES,
+            partCount: PART_COUNT,
+          },
+        },
+      },
+    },
+    {
+      request: { query: SignImportPart, variables: () => true },
+      maxUsageCount: PART_COUNT,
+      result: { data: { signImportPart: MOCK_BUCKET_OK } },
+    },
+    { request: { query: droppedCall, variables: () => true }, error: DROPPED },
+    {
+      request: { query: CompleteImportUpload, variables: () => true },
+      result: { data: { completeImportUpload: true } },
+    },
+    { request: { query: AbortImportUpload, variables: () => true }, result: aborted },
+    {
+      request: { query: StartImport, variables: { key: KEY } },
+      result: { data: { importArchive: { __typename: 'ImportJob', ...job({ skipped: [], failed: [] }) } } },
+    },
+  ];
+  return { aborted, mocks };
+}
+
+const droppingCompletion = droppingServer(CompleteImportUpload);
 
 /** The call that completes the upload is dropped once: it is made again, and the upload is kept. */
 export const CompletionDropped: Story = {
-  parameters: {
-    apolloClient: {
-      mocks: [
-        { request: { query: LatestImport }, result: { data: { latestImport: null } } },
-        {
-          request: { query: CreateImportUpload, variables: { sizeBytes: ARCHIVE_BYTES } },
-          result: {
-            data: {
-              createImportUpload: {
-                __typename: 'ImportUpload',
-                key: KEY,
-                uploadId: UPLOAD_ID,
-                partSizeBytes: PART_BYTES,
-                partCount: PART_COUNT,
-              },
-            },
-          },
-        },
-        {
-          request: { query: SignImportPart, variables: () => true },
-          maxUsageCount: PART_COUNT,
-          result: { data: { signImportPart: MOCK_BUCKET_OK } },
-        },
-        { request: { query: CompleteImportUpload, variables: () => true }, error: new TypeError('Failed to fetch') },
-        {
-          request: { query: CompleteImportUpload, variables: () => true },
-          result: { data: { completeImportUpload: true } },
-        },
-        { request: { query: AbortImportUpload, variables: () => true }, result: abortedAfterDrop },
-        {
-          request: { query: StartImport, variables: { key: KEY } },
-          result: {
-            data: {
-              importArchive: {
-                __typename: 'ImportJob',
-                ...job({ skipped: [], failed: [] }),
-              },
-            },
-          },
-        },
-      ],
-    },
-  },
+  parameters: { apolloClient: { mocks: droppingCompletion.mocks } },
   play: async ({ canvas, canvasElement }) => {
-    abortedAfterDrop.mockClear();
+    droppingCompletion.aborted.mockClear();
     await canvas.findByRole('button', { name: /Drop an export here/ });
     await userEvent.upload(fileInput(canvasElement), archive(ARCHIVE_BYTES));
 
-    // Longer than the wait before the second try.
-    await expect(await canvas.findByText('Finished', {}, { timeout: 5000 })).toBeInTheDocument();
-    await expect(abortedAfterDrop).not.toHaveBeenCalled();
+    await expect(await canvas.findByText('Finished', {}, AFTER_A_RETRY)).toBeInTheDocument();
+    await expect(droppingCompletion.aborted).not.toHaveBeenCalled();
+  },
+};
+
+const droppingStart = droppingServer(StartImport);
+
+/** The call that starts the import is dropped once: it is made again, and the finished upload is used. */
+export const StartDropped: Story = {
+  parameters: { apolloClient: { mocks: droppingStart.mocks } },
+  play: async ({ canvas, canvasElement }) => {
+    droppingStart.aborted.mockClear();
+    await canvas.findByRole('button', { name: /Drop an export here/ });
+    await userEvent.upload(fileInput(canvasElement), archive(ARCHIVE_BYTES));
+
+    await expect(await canvas.findByText('Finished', {}, AFTER_A_RETRY)).toBeInTheDocument();
+    await expect(canvas.queryByText('Could not import')).not.toBeInTheDocument();
+    await expect(droppingStart.aborted).not.toHaveBeenCalled();
   },
 };
 
