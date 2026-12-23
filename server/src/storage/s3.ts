@@ -3,6 +3,9 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
@@ -11,17 +14,26 @@ import {
   NotFound,
   PutObjectCommand,
   S3Client,
+  UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { S3Config } from '../core/config.ts';
 import { STORAGE_DEFAULTS } from '../core/defaults.ts';
-import { SECONDS_PER_MINUTE } from '../core/wire.ts';
+import { HttpStatus, SECONDS_PER_MINUTE } from '../core/wire.ts';
 
 /** Part of an object, by byte offsets from its start, both inclusive, as an HTTP `Range` counts them. */
 export interface ByteRange {
   first: number;
   last: number;
+}
+
+/** One part of a multipart upload, as the bucket acknowledged it. */
+export interface UploadedPart {
+  /** Its place in the object, from 1. */
+  partNumber: number;
+  /** The `ETag` header the part's PUT was answered with, quotes included. */
+  etag: string;
 }
 
 /**
@@ -34,6 +46,14 @@ export interface Storage {
   headBucket(): Promise<void>;
   /** A URL the browser can PUT exactly this object to — the type and length are part of the signature. */
   presignPut(key: string, options: { contentType: string; contentLength: number }): Promise<string>;
+  /** Starts an upload in parts and answers its id. Nothing is at the key until it is completed. */
+  createMultipartUpload(key: string, contentType: string): Promise<string>;
+  /** A URL the browser can PUT one part to, of exactly `contentLength` bytes: the length is part of the signature. */
+  presignPart(key: string, uploadId: string, options: { partNumber: number; contentLength: number }): Promise<string>;
+  /** Makes the object out of its parts, given in order. Throws what the service said when it refuses them. */
+  completeMultipartUpload(key: string, uploadId: string, parts: UploadedPart[]): Promise<void>;
+  /** Drops an unfinished upload and its parts. One that is already gone is a success. */
+  abortMultipartUpload(key: string, uploadId: string): Promise<void>;
   /** A URL the browser can GET the object from, for `STORAGE_DEFAULTS.downloadUrlTtlMinutes` unless `ttlMinutes` says. */
   presignGet(
     key: string,
@@ -64,9 +84,6 @@ export interface StorageSet {
 
 const PUT_EXPIRY_SECONDS = STORAGE_DEFAULTS.uploadUrlTtlMinutes * SECONDS_PER_MINUTE;
 const GET_EXPIRY_SECONDS = STORAGE_DEFAULTS.downloadUrlTtlMinutes * SECONDS_PER_MINUTE;
-
-/** The status a HEAD answers for a key with nothing at it, which the SDK cannot always name from a body. */
-const HTTP_NOT_FOUND = 404;
 
 /** The headers the SDK's flexible checksums add: the checksum itself, and the algorithm it names. */
 const FLEXIBLE_CHECKSUM_HEADER = /^x-amz-(checksum-|sdk-checksum-algorithm$)/i;
@@ -161,7 +178,7 @@ export function httpStatus(error: unknown): number | null {
  * @returns True for a 404. A HEAD has no body, so some services' 404 reaches the SDK as `Unknown`, not `NotFound`.
  */
 function isMissingObject(error: unknown): boolean {
-  return error instanceof NotFound || httpStatus(error) === HTTP_NOT_FOUND;
+  return error instanceof NotFound || httpStatus(error) === HttpStatus.NotFound;
 }
 
 /** Content-Disposition's filename, quoted safely and with a UTF-8 form for non-ASCII names. */
@@ -219,6 +236,48 @@ function bucketStorage(client: S3Client, signer: S3Client, Bucket: string): Stor
         new PutObjectCommand({ Bucket, Key: key, ContentType: contentType, ContentLength: contentLength }),
         { expiresIn: PUT_EXPIRY_SECONDS, signableHeaders: new Set(['content-type', 'content-length']) },
       );
+    },
+
+    async createMultipartUpload(key, contentType) {
+      const { UploadId } = await client.send(
+        new CreateMultipartUploadCommand({ Bucket, Key: key, ContentType: contentType }),
+      );
+      if (!UploadId) {
+        throw new Error(`The bucket started an upload to ${key} without giving it an id.`);
+      }
+      return UploadId;
+    },
+
+    presignPart(key, uploadId, { partNumber, contentLength }) {
+      return getSignedUrl(
+        signer,
+        new UploadPartCommand({
+          Bucket,
+          Key: key,
+          UploadId: uploadId,
+          PartNumber: partNumber,
+          ContentLength: contentLength,
+        }),
+        { expiresIn: PUT_EXPIRY_SECONDS, signableHeaders: new Set(['content-length']) },
+      );
+    },
+
+    async completeMultipartUpload(key, uploadId, parts) {
+      const Parts = parts.map(({ partNumber, etag }) => ({ PartNumber: partNumber, ETag: etag }));
+      await client.send(
+        new CompleteMultipartUploadCommand({ Bucket, Key: key, UploadId: uploadId, MultipartUpload: { Parts } }),
+      );
+    },
+
+    async abortMultipartUpload(key, uploadId) {
+      try {
+        await client.send(new AbortMultipartUploadCommand({ Bucket, Key: key, UploadId: uploadId }));
+      } catch (error) {
+        const isAlreadyGone = httpStatus(error) === HttpStatus.NotFound;
+        if (!isAlreadyGone) {
+          throw error;
+        }
+      }
     },
 
     presignGet(key, { filename, contentType, download, ttlMinutes }) {

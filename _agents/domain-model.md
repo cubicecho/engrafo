@@ -345,6 +345,13 @@ table, `server/src/api-keys/resolvers.ts`.
 The whole archive as one tar file of originals, archive PDFs, text and metadata, which
 Import reads back. Owner: `server/src/backup/`.
 
+#### Import upload
+
+An export on its way into the files bucket, sent by the browser in parts. It is not there to
+import until its last part has arrived and it is completed; cancelled or failed, its parts are
+dropped. Owner: the bucket itself, which holds the parts (Engrafo keeps no row or memory of
+one), through `server/src/backup/resolvers.ts` and `server/src/backup/parts.ts::planParts`.
+
 ### Internals
 
 #### Pending upload

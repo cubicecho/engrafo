@@ -63,6 +63,29 @@ export const UPLOAD_DEFAULTS: Readonly<UploadSettings> = Object.freeze({
   concurrency: 4,
 });
 
+/** How a file too large for one request is sent, in parts. */
+export interface PartUploadSettings {
+  /** How many parts are sent at once. Under a browser's six connections to one host, so other requests get through. */
+  concurrency: number;
+  /** How many times a part that was dropped is sent again before the upload is given up on. */
+  maxRetries: number;
+  /** How long to wait before the first of those tries. */
+  firstRetryDelayMs: number;
+  /** What each wait is multiplied by to make the next. */
+  retryDelayGrowth: number;
+  /** How long a part may go without a byte sent, or an answer, before it is dropped and tried again. */
+  stallTimeoutSeconds: number;
+}
+
+/** What an import's archive is sent at unless something says otherwise. */
+export const PART_UPLOAD_DEFAULTS: Readonly<PartUploadSettings> = Object.freeze({
+  concurrency: 3,
+  maxRetries: 3,
+  firstRetryDelayMs: 1000,
+  retryDelayGrowth: 4,
+  stallTimeoutSeconds: 120,
+});
+
 /** How the processing page keeps up. */
 export interface ProcessingPageSettings {
   /**

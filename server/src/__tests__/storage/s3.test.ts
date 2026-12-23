@@ -28,6 +28,8 @@ const seen: Seen[] = [];
 let headStatus = 200;
 /** What the fake bucket answers a part with. */
 let partStatus = 200;
+/** What the fake bucket answers an abort with. */
+let abortStatus = 204;
 
 /** The XML S3 answers a multipart upload's start and end with. */
 const CREATED_XML = '<InitiateMultipartUploadResult><UploadId>upload-1</UploadId></InitiateMultipartUploadResult>';
@@ -64,7 +66,8 @@ beforeAll(async () => {
         response.writeHead(partStatus, { etag: `"part-${searchParams.get('partNumber')}"` }).end();
         return;
       }
-      response.writeHead(204).end();
+      const isAbort = request.method === 'DELETE' && searchParams.has('uploadId');
+      response.writeHead(isAbort ? abortStatus : 204).end();
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -79,6 +82,7 @@ beforeEach(() => {
   seen.length = 0;
   headStatus = 200;
   partStatus = 200;
+  abortStatus = 204;
 });
 
 function config(): S3Config {
@@ -179,6 +183,40 @@ describe('putFile', () => {
     partStatus = 403;
     await expect(upload(STORAGE_DEFAULTS.filePartBytes + 1)).rejects.toThrow();
     expect(seen.some(({ method, url }) => method === 'DELETE' && url.includes('uploadId=upload-1'))).toBe(true);
+  });
+});
+
+describe('an upload in parts from the browser', () => {
+  it('signs a part for exactly its length, with no checksum the browser would have to send', async () => {
+    const url = await createS3Storage(config()).files.presignPart('a/b', 'upload-1', {
+      partNumber: 2,
+      contentLength: 1024,
+    });
+    const { pathname, searchParams } = new URL(url);
+    expect(pathname).toBe('/files/a/b');
+    expect(searchParams.get('partNumber')).toBe('2');
+    expect(searchParams.get('uploadId')).toBe('upload-1');
+    expect(searchParams.get('X-Amz-SignedHeaders')).toBe('content-length;host');
+    expect([...searchParams.keys()].filter((name) => /checksum/i.test(name))).toEqual([]);
+  });
+
+  it('starts one and completes it with the parts it is given', async () => {
+    const { files } = createS3Storage(config());
+    expect(await files.createMultipartUpload('a/b', 'application/x-tar')).toBe('upload-1');
+    expect(seen[0]?.headers['content-type']).toBe('application/x-tar');
+    await files.completeMultipartUpload('a/b', 'upload-1', [{ partNumber: 1, etag: '"part-1"' }]);
+    expect(seen[1]?.url).toContain('uploadId=upload-1');
+    expect(seen[1]?.body).toContain('<PartNumber>1</PartNumber>');
+  });
+
+  it('aborts one, already gone or not, and still reports a real refusal', async () => {
+    const { files } = createS3Storage(config());
+    await files.abortMultipartUpload('a/b', 'upload-1');
+    abortStatus = 404;
+    await files.abortMultipartUpload('a/b', 'upload-1');
+    expect(seen.map(({ method }) => method)).toEqual(['DELETE', 'DELETE']);
+    abortStatus = 403;
+    await expect(files.abortMultipartUpload('a/b', 'upload-1')).rejects.toThrow();
   });
 });
 

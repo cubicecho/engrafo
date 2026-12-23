@@ -1,18 +1,29 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { GraphQLError } from 'graphql';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { MOCK_BUCKET_DENIED, MOCK_BUCKET_OK } from '../../../.storybook/mock-bucket.ts';
+import {
+  MOCK_BUCKET_DENIED,
+  MOCK_BUCKET_ETAG,
+  MOCK_BUCKET_HANGS,
+  MOCK_BUCKET_NO_ETAG,
+  MOCK_BUCKET_OK,
+} from '../../../.storybook/mock-bucket.ts';
 import { BackupSettings } from './backup-settings';
 
 /**
  * Settings' Backup tab against a mock server built from the real SDL, and the harness's mock
- * bucket for the import's PUT: the branches worth watching are between the calls — a link
+ * bucket for the import's parts: the branches worth watching are between the calls — a link
  * refused, an archive too large to ask about, a bucket that says no, and what a finished or
  * running import reports.
  */
 
 const MAX_IMPORT_BYTES = 5_242_880;
 const ARCHIVE_BYTES = 2048;
+/** The archive is two of these and a bit, so it goes up in three parts. */
+const PART_BYTES = 1000;
+const PART_COUNT = 3;
+const KEY = 'imports/u/archive.tar';
+const UPLOAD_ID = 'upload-1';
 const OVER_THE_LIMIT_BYTES = 6_291_456;
 const JOB_ID = '5b0c7a1e-2d3f-4e5a-8b6c-7d8e9f0a1b2c';
 
@@ -36,6 +47,9 @@ function job(overrides: Record<string, unknown> = {}) {
 interface Calls {
   exportLinks: number;
   uploads: number[];
+  signedParts: number[];
+  completed: { partNumber: number; etag: string }[][];
+  aborted: string[];
   imports: string[];
 }
 
@@ -45,7 +59,7 @@ function server({
   latest = null as ReturnType<typeof job> | null,
   exportRefused = false,
 } = {}) {
-  const calls: Calls = { exportLinks: 0, uploads: [], imports: [] };
+  const calls: Calls = { exportLinks: 0, uploads: [], signedParts: [], completed: [], aborted: [], imports: [] };
   let current = latest;
   const resolvers = {
     Query: { latestImport: () => current },
@@ -60,11 +74,19 @@ function server({
       },
       createImportUpload: (_parent: unknown, args: { sizeBytes: number }) => {
         calls.uploads.push(args.sizeBytes);
-        return {
-          key: 'imports/u/archive.tar',
-          uploadUrl: bucket,
-          uploadHeaders: [{ name: 'Content-Type', value: 'application/x-tar' }],
-        };
+        return { key: KEY, uploadId: UPLOAD_ID, partSizeBytes: PART_BYTES, partCount: PART_COUNT };
+      },
+      signImportPart: (_parent: unknown, args: { partNumber: number }) => {
+        calls.signedParts.push(args.partNumber);
+        return `${bucket}?partNumber=${args.partNumber}`;
+      },
+      completeImportUpload: (_parent: unknown, args: { parts: Calls['completed'][number] }) => {
+        calls.completed.push(args.parts.map(({ partNumber, etag }) => ({ partNumber, etag })));
+        return true;
+      },
+      abortImportUpload: (_parent: unknown, args: { uploadId: string }) => {
+        calls.aborted.push(args.uploadId);
+        return true;
       },
       importArchive: (_parent: unknown, args: { key: string }) => {
         calls.imports.push(args.key);
@@ -135,7 +157,7 @@ export const ExportRefused: Story = {
 
 const importing = server();
 
-/** The import end to end: sign, PUT to the bucket, start, and the summary it reports. */
+/** The import end to end: PUT each part to the bucket, complete, start, and the summary it reports. */
 export const Imports: Story = {
   parameters: { apolloClient: { resolvers: importing.resolvers } },
   play: async ({ canvas, canvasElement }) => {
@@ -144,7 +166,11 @@ export const Imports: Story = {
 
     await expect(await canvas.findByText('Finished')).toBeInTheDocument();
     await expect(importing.calls.uploads).toEqual([ARCHIVE_BYTES]);
-    await expect(importing.calls.imports).toEqual(['imports/u/archive.tar']);
+    await expect(importing.calls.completed).toEqual([
+      Array.from({ length: PART_COUNT }, (_, index) => ({ partNumber: index + 1, etag: MOCK_BUCKET_ETAG })),
+    ]);
+    await expect(importing.calls.imports).toEqual([KEY]);
+    await expect(importing.calls.aborted).toEqual([]);
     await expect(canvas.getByText('2 documents')).toBeInTheDocument();
 
     await userEvent.click(canvas.getByRole('button', { name: 'Failed (1)' }));
@@ -170,14 +196,48 @@ export const ImportTooLarge: Story = {
 
 const denied = server({ bucket: MOCK_BUCKET_DENIED });
 
-/** The bucket refuses the PUT — an expired signature, or CORS — and no import is started. */
+/** The bucket refuses a part: the upload is dropped, and no import is started. */
 export const BucketRefuses: Story = {
   parameters: { apolloClient: { resolvers: denied.resolvers } },
   play: async ({ canvas, canvasElement }) => {
     await canvas.findByRole('button', { name: /Drop an export here/ });
     await userEvent.upload(fileInput(canvasElement), archive(ARCHIVE_BYTES));
     await expect(await canvas.findByText(/Storage rejected the upload \(HTTP 403\)/)).toBeInTheDocument();
+    await expect(denied.calls.aborted).toEqual([UPLOAD_ID]);
     await expect(denied.calls.imports).toEqual([]);
+  },
+};
+
+const hidingEtag = server({ bucket: MOCK_BUCKET_NO_ETAG });
+
+/** A CORS rule that does not expose ETag, which is the server's owner's to fix, so it is named. */
+export const EtagHidden: Story = {
+  parameters: { apolloClient: { resolvers: hidingEtag.resolvers } },
+  play: async ({ canvas, canvasElement }) => {
+    await canvas.findByRole('button', { name: /Drop an export here/ });
+    await userEvent.upload(fileInput(canvasElement), archive(ARCHIVE_BYTES));
+    await expect(await canvas.findByText(/CORS rule hides the ETag header/)).toBeInTheDocument();
+    await expect(hidingEtag.calls.aborted).toEqual([UPLOAD_ID]);
+    await expect(hidingEtag.calls.completed).toEqual([]);
+  },
+};
+
+const hanging = server({ bucket: MOCK_BUCKET_HANGS });
+
+/** Cancel drops the upload and brings the picker back, with nothing to report as an error. */
+export const Cancelled: Story = {
+  parameters: { apolloClient: { resolvers: hanging.resolvers } },
+  play: async ({ canvas, canvasElement }) => {
+    await canvas.findByRole('button', { name: /Drop an export here/ });
+    await userEvent.upload(fileInput(canvasElement), archive(ARCHIVE_BYTES));
+    await expect(await canvas.findByRole('progressbar', { name: /upload progress/ })).toBeInTheDocument();
+    await waitFor(() => expect(hanging.calls.signedParts).toHaveLength(PART_COUNT));
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Cancel upload' }));
+    await expect(await canvas.findByRole('button', { name: /Drop an export here/ })).toBeInTheDocument();
+    await expect(hanging.calls.aborted).toEqual([UPLOAD_ID]);
+    await expect(hanging.calls.imports).toEqual([]);
+    await expect(canvas.queryByText('Could not import')).not.toBeInTheDocument();
   },
 };
 

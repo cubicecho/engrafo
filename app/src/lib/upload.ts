@@ -61,29 +61,47 @@ export function uploadMimeType(file: { name: string; type: string }): string {
 const HTTP_SUCCESS_MIN = 200;
 const HTTP_REDIRECT_MIN = 300;
 
+/** The bucket answered a PUT, and it was not a success. */
+export class UploadRefusedError extends Error {
+  override readonly name = 'UploadRefusedError';
+  /** The HTTP status it answered with. */
+  readonly status: number;
+
+  /** @param status - The HTTP status it answered with. */
+  constructor(status: number) {
+    super(`Storage rejected the upload (HTTP ${status})`);
+    this.status = status;
+  }
+}
+
+/** What a PUT to the bucket may be given beside its URL and body. */
+interface PutOptions {
+  /** The headers the URL was signed with. */
+  headers?: UploadHeader[];
+  /** Called with the fraction sent so far, from 0 to 1. */
+  onProgress: (fraction: number) => void;
+  /** Aborts the request when it fires. */
+  signal?: AbortSignal | undefined;
+}
+
 /**
- * PUTs a file straight to the presigned bucket URL.
+ * PUTs a body straight to a presigned bucket URL.
  *
  * XHR rather than fetch: fetch still reports no upload progress, and a 100 MB
  * scan with no progress bar looks exactly like a hung page.
  *
  * @param url - The presigned URL to PUT to.
- * @param file - The file, sent as the browser's own `Blob` handle so it is streamed.
- * @param headers - The headers the URL was signed with.
- * @param onProgress - Called with the fraction sent so far, from 0 to 1.
- * @param signal - Aborts the upload when it fires.
- * @returns A promise that resolves once the bucket accepts the file, and rejects
- *   when it refuses, cannot be reached or the upload is aborted.
+ * @param body - The bytes, sent as the browser's own `Blob` handle so they are streamed.
+ * @param options - Its headers, progress callback and abort signal.
+ * @returns The finished request, for its response headers.
+ * @throws {@link UploadRefusedError} When the bucket refuses it. An unreachable bucket is a plain
+ *   `Error`, and an abort is the signal's own reason.
  */
-export function putFile(
-  url: string,
-  file: Blob,
-  headers: UploadHeader[],
-  onProgress: (fraction: number) => void,
-  signal?: AbortSignal,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
+export function putToBucket(url: string, body: Blob, { headers = [], onProgress, signal }: PutOptions) {
+  return new Promise<XMLHttpRequest>((resolve, reject) => {
+    signal?.throwIfAborted();
     const xhr = new XMLHttpRequest();
+    const abort = () => xhr.abort();
     xhr.open('PUT', url);
     for (const { name, value } of headers) {
       xhr.setRequestHeader(name, value);
@@ -97,18 +115,41 @@ export function putFile(
     xhr.onload = () => {
       if (xhr.status >= HTTP_SUCCESS_MIN && xhr.status < HTTP_REDIRECT_MIN) {
         onProgress(1);
-        resolve();
+        resolve(xhr);
       } else {
-        reject(new Error(`Storage rejected the upload (HTTP ${xhr.status})`));
+        reject(new UploadRefusedError(xhr.status));
       }
     };
     // A CORS refusal and an unreachable bucket look identical from here.
     xhr.onerror = () => reject(new Error('Could not reach storage'));
-    xhr.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'));
-    signal?.addEventListener('abort', () => xhr.abort(), { once: true });
+    xhr.onabort = () => reject(signal?.reason ?? new DOMException('Upload cancelled', 'AbortError'));
+    // One signal outlives the thousands of parts sent under it, so each lets go of it.
+    xhr.onloadend = () => signal?.removeEventListener('abort', abort);
+    signal?.addEventListener('abort', abort, { once: true });
 
-    xhr.send(file);
+    xhr.send(body);
   });
+}
+
+/**
+ * PUTs a whole file to the presigned bucket URL.
+ *
+ * @param url - The presigned URL to PUT to.
+ * @param file - The file.
+ * @param headers - The headers the URL was signed with.
+ * @param onProgress - Called with the fraction sent so far, from 0 to 1.
+ * @param signal - Aborts the upload when it fires.
+ * @returns A promise that resolves once the bucket accepts the file, and rejects
+ *   when it refuses, cannot be reached or the upload is aborted.
+ */
+export async function putFile(
+  url: string,
+  file: Blob,
+  headers: UploadHeader[],
+  onProgress: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  await putToBucket(url, file, { headers, onProgress, signal });
 }
 
 /**

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
@@ -17,6 +18,7 @@ import { createRateLimiter, type RateLimiter } from '../auth/rate-limit.ts';
 import { type Backups, createBackups } from '../backup/state.ts';
 import { appUrl, type OidcConfig } from '../core/config.ts';
 import type { Context } from '../core/context.ts';
+import { HttpStatus } from '../core/wire.ts';
 import { createSchema } from '../graphql/build-schema.ts';
 import { createMergeSuggester } from '../merge-suggestions/suggester.ts';
 import { createPipelineEvents, type PipelineEvents } from '../pipeline/events.ts';
@@ -112,6 +114,22 @@ export async function sessionUserId(auth: Auth, token: string): Promise<string |
 
 export interface FakeBucket extends Storage {
   objects: Map<string, { body: Buffer; contentType: string }>;
+  /** The uploads in parts not completed yet, by upload id. */
+  uploads: Map<string, FakeUpload>;
+  /** Stands in for the browser's PUT to a part's URL. Answers the part's ETag. */
+  putPart: (uploadId: string, partNumber: number, body: Buffer) => string;
+}
+
+/** An unfinished upload in parts. */
+interface FakeUpload {
+  key: string;
+  contentType: string;
+  parts: Map<number, Buffer>;
+}
+
+/** An error as the SDK throws one for a response of that status. */
+export function bucketError(name: string, httpStatusCode: number): Error {
+  return Object.assign(new Error(name), { name, $metadata: { httpStatusCode } });
 }
 
 export interface FakeStorage extends StorageSet {
@@ -134,8 +152,44 @@ export function createFakeBucket(): FakeBucket {
     }
     return object;
   };
+  const uploads = new Map<string, FakeUpload>();
+  const getUpload = (key: string, uploadId: string) => {
+    const upload = uploads.get(uploadId);
+    if (upload?.key !== key) {
+      throw bucketError('NoSuchUpload', HttpStatus.NotFound);
+    }
+    return upload;
+  };
+  const etagOf = (body: Buffer) => `"${createHash('md5').update(body).digest('hex')}"`;
   return {
     objects,
+    uploads,
+    putPart: (uploadId, partNumber, body) => {
+      uploads.get(uploadId)?.parts.set(partNumber, body);
+      return etagOf(body);
+    },
+    createMultipartUpload: async (key, contentType) => {
+      const uploadId = `upload-${uploads.size + 1}`;
+      uploads.set(uploadId, { key, contentType, parts: new Map() });
+      return uploadId;
+    },
+    presignPart: async (key, uploadId, { partNumber, contentLength }) =>
+      `https://s3.test/part/${key}?uploadId=${uploadId}&partNumber=${partNumber}&length=${contentLength}`,
+    completeMultipartUpload: async (key, uploadId, parts) => {
+      const upload = getUpload(key, uploadId);
+      const bodies = parts.map(({ partNumber, etag }) => {
+        const body = upload.parts.get(partNumber);
+        if (body === undefined || etagOf(body) !== etag) {
+          throw bucketError('InvalidPart', HttpStatus.BadRequest);
+        }
+        return body;
+      });
+      objects.set(key, { body: Buffer.concat(bodies), contentType: upload.contentType });
+      uploads.delete(uploadId);
+    },
+    abortMultipartUpload: async (_key, uploadId) => {
+      uploads.delete(uploadId);
+    },
     headBucket: async () => undefined,
     presignPut: async (key) => `https://s3.test/put/${key}`,
     presignGet: async (key, { download }) => `https://s3.test/get/${key}${download ? '?download' : ''}`,

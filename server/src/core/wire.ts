@@ -15,6 +15,8 @@ export const BYTES_PER_KIBIBYTE = 1024;
 export const BYTES_PER_MEBIBYTE = 1_048_576;
 /** The most bytes of UTF-8 one UTF-16 code unit (one place in a JS string) takes: a character past U+FFFF is two units in four bytes. */
 export const MAX_UTF8_BYTES_PER_CODE_UNIT = 3;
+/** The most parts S3 makes one object out of. */
+export const S3_MAX_PARTS = 10_000;
 
 /** The HTTP statuses this server answers with by hand. */
 export const HttpStatus = {
