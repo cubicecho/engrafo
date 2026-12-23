@@ -196,6 +196,17 @@ is fixed so a trap can no longer happen, remove its entry.
 
 ## App
 
+### A server failure is not a 5xx to the app
+
+- **Symptom:** a call that should be tried again after a server failure is given up on at
+  once, with "Unexpected error.".
+- **Cause:** Yoga answers a resolver's unexpected error with HTTP 200 and a GraphQL error
+  whose code is `INTERNAL_SERVER_ERROR`. Apollo Client throws that as `CombinedGraphQLErrors`,
+  the same class as a refusal, and never as `ServerError`.
+- **Avoid it by:** reading `extensions.code` to tell a failure from a refusal, not only the
+  error's class or the HTTP status.
+- **Where:** `app/src/lib/upload-parts.ts`, `server/src/graphql/handler.ts`
+
 ### Windows uploads a CSV as an Excel file
 
 - **Symptom:** a `.csv` upload is refused or stored as the wrong type on Windows only.
