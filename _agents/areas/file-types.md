@@ -63,6 +63,21 @@ matter out of the passages. It does not read Setext headings (`===` underlines),
 wikilinks or anything else mcp-ragdown does: a Markdown document here is a file you filed,
 not a note an agent edits.
 
+## Tables are read out of Markdown when asked
+
+`documentTables(id)` parses the stored text on each call and stores nothing
+([0021](../decisions/0021-tables-derived-on-read.md)), so there is no step, no table and
+nothing to catch up. Only text whose `content_format` is Markdown is read: a Markdown
+upload, or a scan the vision model read as Markdown. HTML and EPUB are stored as Markdown
+too, but only their headings are, so they are left out. The CSV goes through `csvCell`,
+the header as well, and a plain negative number is left as it is.
+
+The parser runs on a thread of its own (`server/src/tables/read-tables.ts`) and is stopped
+after `TABLE_DEFAULTS.timeoutSeconds`; see
+[traps](../traps.md#the-markdown-parser-can-hang-on-a-small-file). Cells are counted
+before short rows are filled out, because a wide header over many short rows is a small
+file and billions of cells.
+
 ## A CSV is text, cut by rows
 
 Bank and card statements, stored as they are by the text step; no magic bytes, so `isText`

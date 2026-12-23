@@ -32,6 +32,7 @@ preferences for this project.
 | File type sniffing | `file-type`, through `server/src/pipeline/mime.ts::sniffMimeType` | Trusting the extension or the browser's type | |
 | Zip and gzip | `fflate` | `jszip`, `node:zlib` streams for zips | In-process EPUB reading and `.tar.gz` imports |
 | HTML parsing | `htmlparser2` (with `domhandler`) | `jsdom`, `cheerio` in the server | Lenient with malformed EPUB XHTML |
+| Markdown parsing on the server | `mdast-util-from-markdown` with the GFM table extensions, through `server/src/tables/read-tables.ts::readTables` | A pattern for tables; calling the parser on the server's own thread | Escaped pipes and code; [traps](traps.md#the-markdown-parser-can-hang-on-a-small-file) |
 | Text encoding | `chardet`, through `server/src/pipeline/decode.ts::decodeText` | Guessing by hand | |
 | Embeddings | `@huggingface/transformers` (ONNX, CPU) | A hosted embedding API | [0009](decisions/0009-local-hybrid-search.md) |
 | PDF and images | `ocrmypdf`, `pdftotext`, `pdftoppm`, Pillow, pikepdf and img2pdf, as processes | A new npm PDF or image library | They are already in the image; [0005](decisions/0005-ocr-with-paperless-flags.md) |
