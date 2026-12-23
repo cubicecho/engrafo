@@ -20,9 +20,10 @@ Every full-width page passes `app/src/lib/page.ts::FULL_WIDTH_BODY` in `contentC
 
 `?tab=` on both, a `Link` per tab, so a tab can be linked and survives a reload; an
 unknown tab (or Sign-in for a non-admin) opens the first. The document page is Preview /
-Text / History (the pipeline timeline), with the alerts above the tabs and Receipt and
-Details beside them; a type the preview card does not frame has no Preview tab and opens
-on Text. From `lg` up the Preview and Text cards run to the bottom of the window
+Text / Tables / History (the pipeline timeline), with the alerts above the tabs and Receipt
+and Details beside them; a type the preview card does not frame has no Preview tab and opens
+on Text. The Tables tab shows only when the text has tables, when reading them failed (it
+says why), or while they are read if the link asks for it. From `lg` up the Preview and Text cards run to the bottom of the window
 (`app/src/lib/page.ts::FILL_AT_LG`, on every element between the scrolling body and the iframe
 or the text's scroll box), and the text scrolls inside one box whichever way it is drawn;
 below `lg` the columns stack and both keep a fixed height, so the cards beside them stay
