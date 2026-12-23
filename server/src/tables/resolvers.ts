@@ -33,8 +33,8 @@ const TABLES_SDL = parse(`
     """
     The tables in a document's text, in reading order. Only text stored as Markdown has them: a
     Markdown upload, or a scan the vision model read as Markdown. Every other document, and one with
-    no text, answers an empty list. Text too large, or too tangled, to
-    read tables from is BAD_USER_INPUT.
+    no text, answers an empty list. Text too large, or too tangled, to read tables from is
+    BAD_USER_INPUT.
     """
     documentTables(id: UUID!): [DocumentTable!]!
   }
