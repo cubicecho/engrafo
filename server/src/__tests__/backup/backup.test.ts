@@ -606,6 +606,82 @@ describe('backups', () => {
       expect(storage.files.objects.has(key)).toBe(true);
     });
 
+    describe('starting an import again', () => {
+      const START = 'mutation ($key: String!) { importArchive(key: $key) { id state } }';
+
+      /** Bob's client, with one of alice's exports uploaded, and the reading of it held until `finish`. */
+      async function heldImport() {
+        await seedAlice();
+        const key = `imports/${bob}/archive.tar`;
+        await storage.files.put(key, await exportTar(db, storage, alice), 'application/x-tar');
+        let release = () => {};
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const files = {
+          ...storage.files,
+          getStream: async (streamKey: string) => {
+            await held;
+            return storage.files.getStream(streamKey);
+          },
+        };
+        const backups = createBackups();
+        const client = createClient(db, bob, { storage: { ...storage, files }, events, backups });
+        const finish = async () => {
+          release();
+          await backups.imports.latest(bob)?.finished;
+        };
+        return { client, key, finish };
+      }
+
+      it('answers the run that is going, and leaves it the archive', async () => {
+        const { client, key, finish } = await heldImport();
+        const { importArchive: first } = await client.expectOk(START, { key });
+
+        const { importArchive: again } = await client.expectOk(START, { key });
+
+        expect(again).toEqual(first);
+        await finish();
+        const { latestImport } = await client.expectOk('{ latestImport { id state imported error } }');
+        expect(latestImport).toEqual({ id: first.id, state: 'DONE', imported: 2, error: null });
+      });
+
+      it('answers one run to two calls at once', async () => {
+        const { client, key, finish } = await heldImport();
+
+        const [one, other] = await Promise.all([client.expectOk(START, { key }), client.expectOk(START, { key })]);
+
+        expect(other.importArchive.id).toBe(one.importArchive.id);
+        expect(storage.files.objects.has(key)).toBe(true);
+        await finish();
+      });
+
+      it('answers the finished run once the archive is gone', async () => {
+        const { client, key, finish } = await heldImport();
+        const { importArchive: first } = await client.expectOk(START, { key });
+        await finish();
+        expect(storage.files.objects.has(key)).toBe(false);
+
+        const { importArchive: again } = await client.expectOk(START, { key });
+
+        expect(again).toEqual({ id: first.id, state: 'DONE' });
+      });
+
+      it('refuses another archive while one is read, and drops only that one', async () => {
+        const { client, key, finish } = await heldImport();
+        const otherKey = `imports/${bob}/other.tar`;
+        await storage.files.put(otherKey, Buffer.from('tar'), 'application/x-tar');
+        await client.expectOk(START, { key });
+
+        const refused = await client.expectError(START, { key: otherKey });
+
+        expect(refused.code).toBe(ErrorCode.Conflict);
+        expect(storage.files.objects.has(otherKey)).toBe(false);
+        expect(storage.files.objects.has(key)).toBe(true);
+        await finish();
+      });
+    });
+
     it('takes nothing from a signed-out caller', async () => {
       const refused = await createClient(db, null, { storage }).expectError(CREATE, { size: 10 });
       expect(refused.code).toBe(ErrorCode.Unauthenticated);

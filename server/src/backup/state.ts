@@ -82,6 +82,8 @@ export type ImportState = 'running' | 'done' | 'failed';
 export interface ImportJob {
   id: string;
   userId: string;
+  /** Where the archive it reads was uploaded, in the files bucket. */
+  uploadKey: string;
   state: ImportState;
   /** How many documents the archive lists, once its manifest has been read. */
   total: number | null;
@@ -103,11 +105,12 @@ export interface ImportJobs {
    * Starts a run in the background and returns it at once.
    *
    * @param userId - Whose archive it fills.
+   * @param uploadKey - Where the archive it reads was uploaded.
    * @param run - The work, which updates the job as it goes. A throw marks the run failed.
    * @throws CONFLICT while another of the user's imports is running: two at once would race the
    *   checksum check and add each document twice.
    */
-  start(userId: string, run: (job: ImportJob) => Promise<void>): ImportJob;
+  start(userId: string, uploadKey: string, run: (job: ImportJob) => Promise<void>): ImportJob;
   /** The user's most recent run, running or finished, or null. */
   latest(userId: string): ImportJob | null;
 }
@@ -120,13 +123,14 @@ export interface ImportJobs {
 export function createImportJobs(now: () => number = Date.now): ImportJobs {
   const latestByUser = new Map<string, ImportJob>();
   return {
-    start(userId, run) {
+    start(userId, uploadKey, run) {
       if (latestByUser.get(userId)?.state === 'running') {
         throw conflict('An import is already running. Wait for it to finish.');
       }
       const job: ImportJob = {
         id: randomUUID(),
         userId,
+        uploadKey,
         state: 'running',
         total: null,
         imported: 0,

@@ -100,6 +100,8 @@ const BACKUP_SDL = parse(`
     """
     Reads an uploaded export into the caller's archive, in the background: poll latestImport.
     Documents already there, by checksum, are skipped. The uploaded archive is deleted after.
+    Repeating it for the archive of latestImport answers that same run, so a call whose answer
+    was lost can be made again.
     """
     importArchive(key: String!): ImportJob!
   }
@@ -277,6 +279,11 @@ export function applyBackupExtension(schema: GraphQLSchema): GraphQLSchema {
     const { db, storage, events } = context;
     requireOwnKey(userId, args.key);
     const stored = await storage.files.head(args.key);
+    // Read after the await: a call that overlapped this one may have started the run meanwhile.
+    const latest = context.backups.imports.latest(userId);
+    if (latest?.uploadKey === args.key) {
+      return jobView(latest);
+    }
     if (stored === null) {
       throw notFound(UPLOAD_NOT_FOUND);
     }
@@ -289,7 +296,7 @@ export function applyBackupExtension(schema: GraphQLSchema): GraphQLSchema {
         console.error(`[backup] could not delete ${args.key} after its import: ${errorMessage(error)}`);
       });
     try {
-      const job = context.backups.imports.start(userId, async (running) => {
+      const job = context.backups.imports.start(userId, args.key, async (running) => {
         try {
           await importArchive({ db, storage, events }, userId, await storage.files.getStream(args.key), running);
         } finally {

@@ -127,6 +127,7 @@ open row under it is one the model rejected; it stays so it is not asked about a
 `running`, then `done` or `failed`, in memory only, one at a time per user
 (`server/src/backup/state.ts::createImportJobs`). A restart forgets it; importing the
 same archive again finishes it, since a document already filed is skipped by checksum.
+Starting the user's latest run again, by its upload's key, answers that run.
 
 ## Invariants
 
