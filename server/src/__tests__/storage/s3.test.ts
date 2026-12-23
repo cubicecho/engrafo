@@ -209,14 +209,27 @@ describe('an upload in parts from the browser', () => {
     expect(seen[1]?.body).toContain('<PartNumber>1</PartNumber>');
   });
 
-  it('aborts one, already gone or not, and still reports a real refusal', async () => {
-    const { files } = createS3Storage(config());
-    await files.abortMultipartUpload('a/b', 'upload-1');
+  it('aborts one', async () => {
+    await createS3Storage(config()).files.abortMultipartUpload('a/b', 'upload-1');
+
+    expect(seen.map(({ method }) => method)).toEqual(['DELETE']);
+    expect(seen[0]?.url).toContain('uploadId=upload-1');
+  });
+
+  it('treats an upload already gone as aborted', async () => {
     abortStatus = 404;
-    await files.abortMultipartUpload('a/b', 'upload-1');
-    expect(seen.map(({ method }) => method)).toEqual(['DELETE', 'DELETE']);
+
+    const aborted = createS3Storage(config()).files.abortMultipartUpload('a/b', 'upload-1');
+
+    await expect(aborted).resolves.toBeUndefined();
+  });
+
+  it('reports a refused abort', async () => {
     abortStatus = 403;
-    await expect(files.abortMultipartUpload('a/b', 'upload-1')).rejects.toThrow();
+
+    const aborted = createS3Storage(config()).files.abortMultipartUpload('a/b', 'upload-1');
+
+    await expect(aborted).rejects.toThrow();
   });
 });
 

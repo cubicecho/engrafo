@@ -37,10 +37,13 @@ describe('maxImportBytes', () => {
     vi.unstubAllEnvs();
   });
 
-  it('is 50 GiB unless MAX_IMPORT_BYTES says', () => {
+  it('is 50 GiB when MAX_IMPORT_BYTES is unset', () => {
     vi.stubEnv('MAX_IMPORT_BYTES', undefined);
     expect(maxImportBytes()).toBe(BACKUP_DEFAULTS.maxImportBytes);
     expect(maxImportBytes()).toBe(50 * BYTES_PER_GIBIBYTE);
+  });
+
+  it('is what MAX_IMPORT_BYTES says when it is set', () => {
     vi.stubEnv('MAX_IMPORT_BYTES', '1024');
     expect(maxImportBytes()).toBe(1024);
   });
