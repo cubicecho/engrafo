@@ -60,8 +60,8 @@ is fixed so a trap can no longer happen, remove its entry.
 
 - **Symptom:** every request stalls while one document's page is open.
 - **Cause:** `mdast-util-from-markdown` cannot be interrupted, and its time is not in
-  proportion to the text: 16 KiB of unclosed `*` takes it more than 15 seconds. A size cap
-  does not prevent it.
+  proportion to the text: tens of KiB of unclosed `*` and `_` keep it busy for ten seconds
+  or more. A size cap does not prevent it.
 - **Avoid it by:** parsing Markdown only through `readTables`, which runs it on a thread and
   stops it after `TABLE_DEFAULTS.timeoutSeconds`.
 - **Where:** `server/src/tables/read-tables.ts`, `server/src/tables/worker.ts`
