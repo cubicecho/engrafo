@@ -2,7 +2,7 @@
 export const DOCUMENT_TAB_PARAM = 'tab';
 
 /** The document page's tabs, in the order they are drawn. */
-export const DOCUMENT_TABS = ['preview', 'text', 'history'] as const;
+export const DOCUMENT_TABS = ['preview', 'text', 'tables', 'history'] as const;
 
 export type DocumentTab = (typeof DOCUMENT_TABS)[number];
 
@@ -10,21 +10,28 @@ function isDocumentTab(value: string | null): value is DocumentTab {
   return (DOCUMENT_TABS as readonly (string | null)[]).includes(value);
 }
 
+/** Which of the tabs that not every document has this one has. Text and History are always there. */
+export interface OptionalTabs {
+  /** Whether it has a preview. */
+  preview: boolean;
+  /** Whether tables were found in its text. */
+  tables: boolean;
+}
+
 /**
  * Which tab the document page shows.
  *
  * @param asked - The tab the URL names, if any.
- * @param previewable - Whether the document has a preview: without one there is no Preview tab,
- *   so a link to it, and the default, land on Text instead.
+ * @param has - The optional tabs the page has. A link to one it lacks lands on the default.
  * @returns The URL's tab when it is one the page has, else Preview, or Text without a preview.
  */
-export function documentTab(asked: string | null, previewable: boolean): DocumentTab {
-  const fallback: DocumentTab = previewable ? 'preview' : 'text';
-  const known = isDocumentTab(asked);
-  if (known === false || (asked === 'preview' && previewable === false)) {
+export function documentTab(asked: string | null, has: OptionalTabs): DocumentTab {
+  const fallback: DocumentTab = has.preview ? 'preview' : 'text';
+  if (!isDocumentTab(asked)) {
     return fallback;
   }
-  return asked;
+  const isMissing = (asked === 'preview' && !has.preview) || (asked === 'tables' && !has.tables);
+  return isMissing ? fallback : asked;
 }
 
 /**

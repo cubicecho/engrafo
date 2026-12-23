@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { graphql } from '@/__generated__';
 import {
+  ContentFormatEnum,
   DocumentFileVariant,
   DocumentMetadataField,
   DocumentStatusEnum as DocumentStatus,
@@ -16,6 +17,7 @@ import { DocumentFileUrl } from '@/components/domain/document-file';
 import { DocumentPipelineCard } from '@/components/domain/document-pipeline-card';
 import { DocumentPreviewCard, isPreviewable } from '@/components/domain/document-preview-card';
 import { DocumentReceiptCard } from '@/components/domain/document-receipt-card';
+import { DocumentTablesCard } from '@/components/domain/document-tables-card';
 import { DocumentTextCard } from '@/components/domain/document-text-card';
 import { DuplicateAlert } from '@/components/domain/duplicate-alert';
 import { MergeSuggestionAlert } from '@/components/domain/merge-suggestion-alert';
@@ -119,6 +121,19 @@ const DocumentMergeSuggestions = graphql(`
           title
         }
       }
+    }
+  }
+`);
+
+// Its own query and never polled: the server reads the tables out of the stored text when asked, so
+// it is asked once the text is settled, and only of a document whose text can hold one.
+const DocumentTables = graphql(`
+  query DocumentTables($id: UUID!) {
+    documentTables(id: $id) {
+      heading
+      header
+      rows
+      csv
     }
   }
 `);
@@ -320,7 +335,7 @@ function Placeholder({ loading = false, contentSlot }: { loading?: boolean; cont
 }
 
 /**
- * One document, by the id in the URL: its preview, text and history in tabs (`?tab=`), its
+ * One document, by the id in the URL: its preview, text, tables and history in tabs (`?tab=`), its
  * receipt and details beside them, and the rename, download, retry, re-run, vision read and
  * delete that act on it. Polls while the document is still being processed.
  */
@@ -344,6 +359,15 @@ export function DocumentRoute() {
     // Network as well as cache: a suggestion may have been merged or dismissed since.
     fetchPolicy: 'cache-and-network',
   });
+  const canHoldTables =
+    doc?.status === DocumentStatus.Ready && doc.contentKey !== null && doc.contentFormat === ContentFormatEnum.Markdown;
+  const tablesOf = useQuery(DocumentTables, {
+    variables: { id },
+    skip: !canHoldTables,
+    // Network as well as cache: a re-run may have read the text again since.
+    fetchPolicy: 'cache-and-network',
+  });
+  const tables = tablesOf.data?.documentTables ?? [];
   // The sidebar's query, answered from the cache, for the other copies' folder paths.
   const { folders } = useArchive();
 
@@ -459,7 +483,11 @@ export function DocumentRoute() {
   }
 
   const previewable = isPreviewable(doc.mimeType);
-  const tab = documentTab(searchParams.get(DOCUMENT_TAB_PARAM), previewable);
+  const askedTab = searchParams.get(DOCUMENT_TAB_PARAM);
+  // A link straight to the tables keeps its tab while they are read, instead of opening another first.
+  const isWaitingForTables = askedTab === 'tables' && tablesOf.loading;
+  const shouldShowTables = tables.length > 0 || tablesOf.error !== undefined || isWaitingForTables;
+  const tab = documentTab(askedTab, { preview: previewable, tables: shouldShowTables });
   const settled = doc.status === DocumentStatus.Ready || doc.status === DocumentStatus.Failed;
   const offerVision = server?.visionAvailable === true && readsWithVision(doc.mimeType) && settled;
   const readBefore =
@@ -675,6 +703,11 @@ export function DocumentRoute() {
                   <TabsTrigger value="text" linkSlot={tabLink('text')}>
                     Text
                   </TabsTrigger>
+                  {shouldShowTables ? (
+                    <TabsTrigger value="tables" linkSlot={tabLink('tables')}>
+                      Tables
+                    </TabsTrigger>
+                  ) : null}
                   <TabsTrigger
                     value="history"
                     linkSlot={tabLink('history')}
@@ -691,6 +724,16 @@ export function DocumentRoute() {
                 <TabsContent value="text" className={FILL_AT_LG}>
                   <DocumentTextCard doc={doc} onDownload={() => void download(DocumentFileVariant.Text)} />
                 </TabsContent>
+                {shouldShowTables ? (
+                  <TabsContent value="tables" className={FILL_AT_LG}>
+                    <DocumentTablesCard
+                      documentTitle={doc.title}
+                      tables={tables}
+                      loading={tablesOf.loading && tables.length === 0}
+                      error={tablesOf.error}
+                    />
+                  </TabsContent>
+                ) : null}
                 <TabsContent value="history">
                   <DocumentPipelineCard
                     ocrRequested={doc.ocrRequested}
