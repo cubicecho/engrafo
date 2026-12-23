@@ -20,10 +20,24 @@ is left out and logged; a stream that breaks mid-way destroys the response, so a
 export fails as a download instead of saving short. Only the caller's rows are read, and
 `pending_upload` rows are left out.
 
+## An import's archive is uploaded in parts
+
+`server/src/backup/parts.ts::planParts` cuts it into equal parts (R2 refuses unequal ones) of
+`BACKUP_DEFAULTS.importPartBytes`, larger only where S3's 10,000 would not be enough. The app
+(`app/src/lib/upload-parts.ts::uploadParts`) sends three at a time and asks `signImportPart`
+for each URL right before the part goes: a URL works for 15 minutes and an upload may take
+hours, and a retry needs a new one. A part is tried again after a network error, a stall or a
+5xx, never after a 4xx. `completeImportUpload` takes the parts' ETags; `abortImportUpload`
+drops an upload that failed or was cancelled, and one already gone is a success, since the
+services disagree on a second abort. The server keeps no record of an upload, so a restart
+loses none; it recomputes a part's length from the size it is sent, and `importArchive` checks
+the stored size against the limit. A closed tab leaves the parts to the bucket's own cleanup
+rule (README, "Object storage").
+
 ## The import goes through the bucket and the same two calls as an upload
 
-`createImportUpload(sizeBytes)` signs a PUT to `imports/<userId>/<uuid>.tar` (capped by
-`MAX_IMPORT_BYTES`, default 1 GiB, until it uploads in parts: #88); `importArchive(key)`
+`createImportUpload(sizeBytes)` starts a multipart upload to `imports/<userId>/<uuid>.tar`
+(capped by `MAX_IMPORT_BYTES`, default 50 GiB), described below; `importArchive(key)`
 refuses a key outside the caller's prefix as NOT_FOUND, starts a background run and
 returns at once; the app polls `latestImport`. A run is in memory (`server/src/backup/state.ts`), one
 at a time per user (a second is `CONFLICT`, since two would race the checksum check), and
