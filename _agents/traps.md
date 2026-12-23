@@ -194,6 +194,16 @@ is fixed so a trap can no longer happen, remove its entry.
   `groupOrder: 1`, and `fileParallelism: false` on the storybook project.
 - **Where:** `vitest.config.ts`, `app/vitest.config.ts`
 
+### Stories crash the browser on a host with no fonts
+
+- **Symptom:** a Storybook run dies with "browser connection was closed" on any story with a
+  text field, every time, even when it runs alone. In a screenshot no text is drawn.
+- **Cause:** the host has no fonts installed, so Chromium has none to draw with. Its headless
+  shell brings none.
+- **Avoid it by:** installing a font (`fonts-dejavu-core`), or pointing `FONTCONFIG_FILE` at a
+  config that names a folder holding one.
+- **Where:** `app/vitest.config.ts`
+
 ### An install writes a private registry into the lockfile
 
 - **Symptom:** `npm ci` fails in CI or the Docker build, fetching a package from a host
