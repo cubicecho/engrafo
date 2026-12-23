@@ -1,8 +1,17 @@
 import { CombinedGraphQLErrors } from '@apollo/client/errors';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MS_PER_SECOND } from '@/consts';
 import { PART_UPLOAD_DEFAULTS } from '@/defaults';
 import { UploadRefusedError } from './upload';
-import { MissingEtagError, type SendPart, type UploadPartsOptions, uploadParts } from './upload-parts';
+import {
+  MissingEtagError,
+  retryWhenDropped,
+  type SendPart,
+  sendPart,
+  type UploadPartsOptions,
+  uploadParts,
+  withTimeLimit,
+} from './upload-parts';
 
 const PART_BYTES = 4;
 /** Three parts: 4, 4 and 2 bytes. */
@@ -30,8 +39,11 @@ function upload(send: SendPart, options: Partial<UploadPartsOptions> = {}) {
 }
 
 /** Never answers, until it is stopped. */
-const hang: SendPart = (_url, _part, _onProgress, signal) =>
-  new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+const hang = (_url: string, _part: Blob, _onProgress: (fraction: number) => void, signal: AbortSignal) =>
+  new Promise<string>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+
+/** A server that takes the question and never answers it, whatever the signal says. */
+const neverAnswers = () => new Promise<never>(() => undefined);
 
 const partOf = (url: string) => Number(url.match(/part\/(\d+)/)?.[1]);
 
@@ -166,5 +178,175 @@ describe('uploadParts', () => {
     );
     setTimeout(() => cancel.abort(), 5);
     await expect(done).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('stops at once when it is cancelled while a part is being signed', async () => {
+    const cancel = new AbortController();
+    const { done } = upload(async () => '"ok"', { signal: cancel.signal, signPart: neverAnswers });
+
+    cancel.abort();
+
+    await expect(done).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('asks again for a URL that is not signed in time', async () => {
+    let asked = 0;
+    const { done } = upload(async () => '"ok"', {
+      settings: { ...NO_WAIT, requestTimeoutSeconds: 0.01 },
+      signPart: () => {
+        asked += 1;
+        return asked === 1 ? neverAnswers() : Promise.resolve('/part/1');
+      },
+    });
+
+    expect(await done).toHaveLength(PLAN.partCount);
+    expect(asked).toBe(PLAN.partCount + 1);
+  });
+
+  it('tells the signing of a part when another part failed for good', async () => {
+    const refused = new UploadRefusedError(403);
+    const reasons: unknown[] = [];
+    const { done } = upload(
+      async () => {
+        throw refused;
+      },
+      {
+        signPart: (partNumber, signal) => {
+          if (partNumber === 1) {
+            return Promise.resolve('/part/1');
+          }
+          signal.addEventListener('abort', () => reasons.push(signal.reason));
+          return neverAnswers();
+        },
+      },
+    );
+
+    await expect(done).rejects.toBe(refused);
+    expect(reasons).toEqual([refused, refused]);
+  });
+
+  it('gives a part the stall timeout it is set to', async () => {
+    const timeouts: number[] = [];
+    const { done } = upload(
+      async (_url, _part, _onProgress, _signal, stallTimeoutSeconds) => {
+        timeouts.push(stallTimeoutSeconds);
+        return '"ok"';
+      },
+      { settings: { stallTimeoutSeconds: 7 } },
+    );
+
+    await done;
+
+    expect(timeouts).toEqual([7, 7, 7]);
+  });
+});
+
+describe('retryWhenDropped', () => {
+  it('answers what a later try answers when the first is dropped', async () => {
+    const signal = new AbortController().signal;
+    const work = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    work.mockResolvedValue('done');
+
+    const answer = await retryWhenDropped(work, { signal, settings: NO_WAIT });
+
+    expect(answer).toBe('done');
+    expect(work).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('withTimeLimit', () => {
+  it('gives up on a call that takes too long, and tells the call', async () => {
+    let given: AbortSignal | undefined;
+    const call = (signal: AbortSignal) => {
+      given = signal;
+      return neverAnswers();
+    };
+
+    await expect(withTimeLimit(call, { timeoutSeconds: 0.01 })).rejects.toThrow('took too long');
+    expect(given?.aborted).toBe(true);
+  });
+
+  it('makes no call once its signal has fired', async () => {
+    const call = vi.fn(async () => 'answer');
+
+    const done = withTimeLimit(call, { timeoutSeconds: 1, signal: AbortSignal.abort() });
+
+    await expect(done).rejects.toMatchObject({ name: 'AbortError' });
+    expect(call).not.toHaveBeenCalled();
+  });
+});
+
+describe('sendPart', () => {
+  const STALL_SECONDS = 10;
+  const ALMOST_STALLED_MS = STALL_SECONDS * MS_PER_SECOND - 1;
+
+  /** An XMLHttpRequest whose bucket says nothing until the test does. */
+  class FakeRequest {
+    static last: FakeRequest;
+    upload: { onprogress?: (event: { lengthComputable: boolean; loaded: number; total: number }) => void } = {};
+    onload?: () => void;
+    onabort?: () => void;
+    onloadend?: () => void;
+    status = 200;
+    etag: string | null = '"etag"';
+
+    constructor() {
+      FakeRequest.last = this;
+    }
+
+    open() {}
+    send() {}
+    getResponseHeader() {
+      return this.etag;
+    }
+    abort() {
+      this.onabort?.();
+      this.onloadend?.();
+    }
+    answer() {
+      this.onload?.();
+      this.onloadend?.();
+    }
+  }
+
+  const send = () =>
+    sendPart('/part/1', new Blob(['aaaa']), () => undefined, new AbortController().signal, STALL_SECONDS);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('XMLHttpRequest', FakeRequest);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('drops a part that goes the stall timeout without progress', async () => {
+    const stalled = expect(send()).rejects.toThrow('stalled');
+
+    await vi.advanceTimersByTimeAsync(STALL_SECONDS * MS_PER_SECOND);
+
+    await stalled;
+  });
+
+  it('starts the stall timeout over whenever bytes move', async () => {
+    const done = send();
+
+    await vi.advanceTimersByTimeAsync(ALMOST_STALLED_MS);
+    FakeRequest.last.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 4 });
+    await vi.advanceTimersByTimeAsync(ALMOST_STALLED_MS);
+    FakeRequest.last.answer();
+
+    expect(await done).toBe('"etag"');
+  });
+
+  it('says so when the bucket hides the ETag', async () => {
+    const done = send();
+
+    FakeRequest.last.etag = null;
+    FakeRequest.last.answer();
+
+    await expect(done).rejects.toThrow(MissingEtagError);
   });
 });

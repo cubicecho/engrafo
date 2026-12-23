@@ -8,7 +8,15 @@ import {
   MOCK_BUCKET_NO_ETAG,
   MOCK_BUCKET_OK,
 } from '../../../.storybook/mock-bucket.ts';
-import { BackupSettings } from './backup-settings';
+import {
+  AbortImportUpload,
+  BackupSettings,
+  CompleteImportUpload,
+  CreateImportUpload,
+  LatestImport,
+  SignImportPart,
+  StartImport,
+} from './backup-settings';
 
 /**
  * Settings' Backup tab against a mock server built from the real SDL, and the harness's mock
@@ -53,11 +61,12 @@ interface Calls {
   imports: string[];
 }
 
-/** A server whose import lands in `bucket`, and whose export link is `exportPath` or refused. */
+/** A server whose import lands in `bucket`, or whose part URLs never come, and whose export link may be refused. */
 function server({
   bucket = MOCK_BUCKET_OK,
   latest = null as ReturnType<typeof job> | null,
   exportRefused = false,
+  signs = true,
 } = {}) {
   const calls: Calls = { exportLinks: 0, uploads: [], signedParts: [], completed: [], aborted: [], imports: [] };
   let current = latest;
@@ -78,7 +87,7 @@ function server({
       },
       signImportPart: (_parent: unknown, args: { partNumber: number }) => {
         calls.signedParts.push(args.partNumber);
-        return `${bucket}?partNumber=${args.partNumber}`;
+        return signs ? `${bucket}?partNumber=${args.partNumber}` : new Promise(() => undefined);
       },
       completeImportUpload: (_parent: unknown, args: { parts: Calls['completed'][number] }) => {
         calls.completed.push(args.parts.map(({ partNumber, etag }) => ({ partNumber, etag })));
@@ -238,6 +247,81 @@ export const Cancelled: Story = {
     await expect(hanging.calls.aborted).toEqual([UPLOAD_ID]);
     await expect(hanging.calls.imports).toEqual([]);
     await expect(canvas.queryByText('Could not import')).not.toBeInTheDocument();
+  },
+};
+
+const notSigning = server({ signs: false });
+
+/** Cancel works while the server has yet to answer with a part's URL. */
+export const CancelledWhileSigning: Story = {
+  parameters: { apolloClient: { resolvers: notSigning.resolvers } },
+  play: async ({ canvas, canvasElement }) => {
+    await canvas.findByRole('button', { name: /Drop an export here/ });
+    await userEvent.upload(fileInput(canvasElement), archive(ARCHIVE_BYTES));
+    await waitFor(() => expect(notSigning.calls.signedParts).toHaveLength(PART_COUNT));
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Cancel upload' }));
+    await expect(await canvas.findByRole('button', { name: /Drop an export here/ })).toBeInTheDocument();
+    await expect(notSigning.calls.aborted).toEqual([UPLOAD_ID]);
+    await expect(canvas.queryByText('Could not import')).not.toBeInTheDocument();
+  },
+};
+
+const abortedAfterDrop = fn(() => ({ data: { abortImportUpload: true } }));
+
+/** The call that completes the upload is dropped once: it is made again, and the upload is kept. */
+export const CompletionDropped: Story = {
+  parameters: {
+    apolloClient: {
+      mocks: [
+        { request: { query: LatestImport }, result: { data: { latestImport: null } } },
+        {
+          request: { query: CreateImportUpload, variables: { sizeBytes: ARCHIVE_BYTES } },
+          result: {
+            data: {
+              createImportUpload: {
+                __typename: 'ImportUpload',
+                key: KEY,
+                uploadId: UPLOAD_ID,
+                partSizeBytes: PART_BYTES,
+                partCount: PART_COUNT,
+              },
+            },
+          },
+        },
+        {
+          request: { query: SignImportPart, variables: () => true },
+          maxUsageCount: PART_COUNT,
+          result: { data: { signImportPart: MOCK_BUCKET_OK } },
+        },
+        { request: { query: CompleteImportUpload, variables: () => true }, error: new TypeError('Failed to fetch') },
+        {
+          request: { query: CompleteImportUpload, variables: () => true },
+          result: { data: { completeImportUpload: true } },
+        },
+        { request: { query: AbortImportUpload, variables: () => true }, result: abortedAfterDrop },
+        {
+          request: { query: StartImport, variables: { key: KEY } },
+          result: {
+            data: {
+              importArchive: {
+                __typename: 'ImportJob',
+                ...job({ skipped: [], failed: [] }),
+              },
+            },
+          },
+        },
+      ],
+    },
+  },
+  play: async ({ canvas, canvasElement }) => {
+    abortedAfterDrop.mockClear();
+    await canvas.findByRole('button', { name: /Drop an export here/ });
+    await userEvent.upload(fileInput(canvasElement), archive(ARCHIVE_BYTES));
+
+    // Longer than the wait before the second try.
+    await expect(await canvas.findByText('Finished', {}, { timeout: 5000 })).toBeInTheDocument();
+    await expect(abortedAfterDrop).not.toHaveBeenCalled();
   },
 };
 

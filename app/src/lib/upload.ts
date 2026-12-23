@@ -94,11 +94,16 @@ interface PutOptions {
  * @param body - The bytes, sent as the browser's own `Blob` handle so they are streamed.
  * @param options - Its headers, progress callback and abort signal.
  * @returns The finished request, for its response headers.
- * @throws {@link UploadRefusedError} When the bucket refuses it. An unreachable bucket is a plain
- *   `Error`, and an abort is the signal's own reason.
+ * @throws {@link UploadRefusedError} When the bucket refuses it.
+ * @throws `Error` When the bucket cannot be reached.
+ * @throws The signal's reason, when it fires.
  */
-export function putToBucket(url: string, body: Blob, { headers = [], onProgress, signal }: PutOptions) {
-  return new Promise<XMLHttpRequest>((resolve, reject) => {
+export function putToBucket(
+  url: string,
+  body: Blob,
+  { headers = [], onProgress, signal }: PutOptions,
+): Promise<XMLHttpRequest> {
+  return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const xhr = new XMLHttpRequest();
     const abort = () => xhr.abort();

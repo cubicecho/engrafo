@@ -14,10 +14,10 @@ import { FilePicker } from '@/components/ui/file-picker';
 import type { PickedFile } from '@/components/ui/file-picker-base';
 import { Download } from '@/components/ui/icons';
 import { Progress } from '@/components/ui/progress';
-import { POLLING_DEFAULTS } from '@/defaults';
+import { PART_UPLOAD_DEFAULTS, POLLING_DEFAULTS } from '@/defaults';
 import { messageOf } from '@/lib/error-message';
 import { formatBytes, formatCount, formatDateTime } from '@/lib/format';
-import { uploadParts } from '@/lib/upload-parts';
+import { retryWhenDropped, uploadParts, withTimeLimit } from '@/lib/upload-parts';
 
 // Settings' Backup tab: the whole archive out as one tar, and an export back in. Neither passes
 // the bytes through GraphQL. The export is a single-use link the browser follows and streams to
@@ -99,6 +99,13 @@ export const StartImport = graphql(`
 `);
 
 const PERCENT = 100;
+
+const { requestTimeoutSeconds, completeTimeoutSeconds } = PART_UPLOAD_DEFAULTS;
+
+/** The Apollo context that ends a request when a signal fires. */
+function stoppedBy(signal: AbortSignal) {
+  return { fetchOptions: { signal } };
+}
 
 /** The name a download is saved as, matching what the server's own header says. */
 export function exportFilename(now: Date): string {
@@ -240,13 +247,19 @@ export function ImportCard({ maxImportBytes }: ImportCardProps) {
     return () => stopPolling();
   }, [running, startPolling, stopPolling]);
 
-  /** Puts an archive in the bucket and answers its key. One that fails or is cancelled leaves nothing there. */
+  /**
+   * Puts an archive in the bucket and answers its key. The parts of one that fails or is cancelled are
+   * dropped, as long as the server can be reached to say so.
+   */
   async function uploadArchive(name: string, archive: Blob, cancellation: AbortController): Promise<string> {
     const { signal } = cancellation;
     const cancel = () => cancellation.abort();
     const sizeBytes = archive.size;
     setUpload({ name, progress: 0, cancel });
-    const { data } = await createUpload({ variables: { sizeBytes } });
+    const { data } = await withTimeLimit(
+      (stop) => createUpload({ variables: { sizeBytes }, context: stoppedBy(stop) }),
+      { signal, timeoutSeconds: requestTimeoutSeconds },
+    );
     if (!data) {
       throw new Error('The server returned no upload');
     }
@@ -254,8 +267,9 @@ export function ImportCard({ maxImportBytes }: ImportCardProps) {
     try {
       const parts = await uploadParts(archive, plan, {
         signal,
-        signPart: async (partNumber) => {
-          const signed = await signPart({ variables: { key, uploadId, sizeBytes, partNumber } });
+        signPart: async (partNumber, stop) => {
+          const variables = { key, uploadId, sizeBytes, partNumber };
+          const signed = await signPart({ variables, context: stoppedBy(stop) });
           if (!signed.data) {
             throw new Error('The server returned no upload URL');
           }
@@ -264,11 +278,18 @@ export function ImportCard({ maxImportBytes }: ImportCardProps) {
         onProgress: (progress) => setUpload({ name, progress, cancel }),
       });
       setUpload({ name, progress: 1, cancel: null });
-      await completeUpload({ variables: { key, uploadId, parts } });
+      const complete = () =>
+        withTimeLimit((stop) => completeUpload({ variables: { key, uploadId, parts }, context: stoppedBy(stop) }), {
+          signal,
+          timeoutSeconds: completeTimeoutSeconds,
+        });
+      // A try whose answer was lost may have worked, and completing again is then a success.
+      await retryWhenDropped(complete, { signal });
       return key;
     } catch (failure) {
       // Best effort: parts this leaves behind are the bucket's own cleanup rule's to remove.
-      await abortUpload({ variables: { key, uploadId } }).catch(() => undefined);
+      const abort = (stop: AbortSignal) => abortUpload({ variables: { key, uploadId }, context: stoppedBy(stop) });
+      await withTimeLimit(abort, { timeoutSeconds: requestTimeoutSeconds }).catch(() => undefined);
       throw failure;
     }
   }
@@ -299,6 +320,8 @@ export function ImportCard({ maxImportBytes }: ImportCardProps) {
     }
   }
 
+  const cancelUpload = upload?.cancel ?? null;
+  const canCancel = cancelUpload !== null;
   return (
     <CardLayout
       level={2}
@@ -315,15 +338,15 @@ export function ImportCard({ maxImportBytes }: ImportCardProps) {
                 label={`${upload.name} upload progress`}
                 valueLabel={`${Math.round(upload.progress * PERCENT)}%`}
               />
-              {upload.cancel ? (
+              {canCancel && (
                 <Button
                   variant="outline"
                   size="sm"
                   content="Cancel"
                   aria-label="Cancel upload"
-                  onClick={upload.cancel}
+                  onClick={cancelUpload}
                 />
-              ) : null}
+              )}
             </div>
           ) : running ? null : (
             <FilePicker

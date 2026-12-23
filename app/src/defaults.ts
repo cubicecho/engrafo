@@ -67,7 +67,7 @@ export const UPLOAD_DEFAULTS: Readonly<UploadSettings> = Object.freeze({
 export interface PartUploadSettings {
   /** How many parts are sent at once. Under a browser's six connections to one host, so other requests get through. */
   concurrency: number;
-  /** How many times a part that was dropped is sent again before the upload is given up on. */
+  /** How many times a part, or the call that completes the upload, is sent again before the upload is given up on. */
   maxRetries: number;
   /** How long to wait before the first of those tries. */
   firstRetryDelayMs: number;
@@ -75,6 +75,10 @@ export interface PartUploadSettings {
   retryDelayGrowth: number;
   /** How long a part may go without a byte sent, or an answer, before it is dropped and tried again. */
   stallTimeoutSeconds: number;
+  /** How long the server may take to start an upload, sign a part's URL or drop an upload. */
+  requestTimeoutSeconds: number;
+  /** How long the server may take to complete an upload. The bucket can need minutes for thousands of parts. */
+  completeTimeoutSeconds: number;
 }
 
 /** What an import's archive is sent at unless something says otherwise. */
@@ -84,6 +88,8 @@ export const PART_UPLOAD_DEFAULTS: Readonly<PartUploadSettings> = Object.freeze(
   firstRetryDelayMs: 1000,
   retryDelayGrowth: 4,
   stallTimeoutSeconds: 120,
+  requestTimeoutSeconds: 30,
+  completeTimeoutSeconds: 600,
 });
 
 /** How the processing page keeps up. */

@@ -1,11 +1,9 @@
 import { ProcessingState, StepStatusEnum } from '@/__generated__/graphql';
 import type { BadgeVariant } from '@/components/ui/badge';
+import { MS_PER_SECOND } from '@/consts';
 import { POLLING_DEFAULTS, PROCESSING_PAGE_DEFAULTS } from '@/defaults';
 import { formatAgo, formatDuration } from '@/lib/format';
 import { stepInfo, stepProgress } from '@/lib/pipeline-steps';
-
-/** Milliseconds in a second, for a duration counted from two clocks. */
-const MS_PER_SECOND = 1000;
 
 // What the processing page says about each state and each row. Kept apart from the page so the
 // wording and the polling rule are tested without a browser.
