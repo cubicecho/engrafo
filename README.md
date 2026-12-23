@@ -433,9 +433,10 @@ where missing, a document whose checksum is already in your archive is skipped
 folder is numbered, and dates and receipts you corrected by hand are kept. Each
 imported document is processed again like a new upload, so OCR and the search
 index run with this instance's settings; a large import takes a while to settle.
-The importer also takes a `.tar.gz`. The archive goes up in parts, so a dropped connection
-costs only the part it was sending; keep the tab open until the upload is done. Folder sharing with MCP is not restored:
-share again what you want an agent to read.
+The importer also takes a `.tar.gz`. The archive goes up in parts, so a dropped
+connection costs only the parts it was sending; keep the tab open until the upload
+is done. Folder sharing with MCP is not restored: share again what you want an
+agent to read.
 
 An export is per account, and the database dump plus bucket sync remains the way
 to back up the instance itself (accounts, API keys, sign-in settings).
