@@ -6,7 +6,7 @@ import type { Context } from '../core/context.ts';
 import { badInput, errorMessage, notFound, requireAuth } from '../core/errors.ts';
 import { parseOrThrow } from '../core/validation.ts';
 import { BYTES_PER_GIBIBYTE, BYTES_PER_MEBIBYTE, HttpStatus, S3_MAX_PARTS } from '../core/wire.ts';
-import { httpStatus, importKey, importKeyPrefix } from '../storage/s3.ts';
+import { httpStatus, importKey, importKeyPrefix, type Storage } from '../storage/s3.ts';
 import { EXPORT_PATH } from './endpoint.ts';
 import { importArchive } from './import.ts';
 import { partLength, planParts } from './parts.ts';
@@ -90,7 +90,10 @@ const BACKUP_SDL = parse(`
     createImportUpload. The PUT carries the part's bytes and no Content-Type.
     """
     signImportPart(key: String!, uploadId: String!, sizeBytes: Float!, partNumber: Int!): String!
-    "Makes the archive out of its parts, all of them and in order. importArchive can read it after."
+    """
+    Makes the archive out of its parts, all of them and in order. importArchive can read it after.
+    Completing it again is a success, so a call whose answer was lost can be repeated.
+    """
     completeImportUpload(key: String!, uploadId: String!, parts: [ImportPartInput!]!): Boolean!
     "Gives up on an upload and drops the parts already sent. One that is already gone is a success."
     abortImportUpload(key: String!, uploadId: String!): Boolean!
@@ -122,7 +125,7 @@ const archiveSizeSchema = z
     error: () => `The archive is larger than the ${sizeLimitText(maxImportBytes())} import limit.`,
   });
 
-const createUploadSchema = z.object({ sizeBytes: archiveSizeSchema });
+const createImportUploadSchema = z.object({ sizeBytes: archiveSizeSchema });
 
 const uploadSchema = z.object({ key: z.string(), uploadId: z.string().min(1, 'An upload id is required.') });
 
@@ -155,6 +158,19 @@ function requireOwnKey(userId: string, key: string): void {
   if (!key.startsWith(importKeyPrefix(userId))) {
     throw notFound(UPLOAD_NOT_FOUND);
   }
+}
+
+/**
+ * Whether an upload the bucket no longer knows is gone because it was completed before.
+ *
+ * @param files - The files bucket.
+ * @param key - The upload's key.
+ * @param error - What completing it threw.
+ * @returns True when the archive is at its key: an earlier try worked and its answer was lost.
+ */
+async function isAlreadyCompleted(files: Storage, key: string, error: unknown): Promise<boolean> {
+  const isGone = httpStatus(error) === HttpStatus.NotFound;
+  return isGone && (await files.head(key)) !== null;
 }
 
 /**
@@ -219,7 +235,7 @@ export function applyBackupExtension(schema: GraphQLSchema): GraphQLSchema {
 
   mutations.createImportUpload.resolve = async (_parent: unknown, args: unknown, context: Context) => {
     const userId = requireAuth(context);
-    const { sizeBytes } = parseOrThrow(createUploadSchema, args);
+    const { sizeBytes } = parseOrThrow(createImportUploadSchema, args);
     const key = importKey(userId, randomUUID());
     const uploadId = await context.storage.files.createMultipartUpload(key, IMPORT_CONTENT_TYPE);
     return { key, uploadId, ...planParts(sizeBytes) };
@@ -240,6 +256,9 @@ export function applyBackupExtension(schema: GraphQLSchema): GraphQLSchema {
     try {
       await context.storage.files.completeMultipartUpload(key, uploadId, parts);
     } catch (error) {
+      if (await isAlreadyCompleted(context.storage.files, key, error)) {
+        return true;
+      }
       throw completionError(error);
     }
     return true;

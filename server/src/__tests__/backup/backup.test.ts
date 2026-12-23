@@ -553,31 +553,57 @@ describe('backups', () => {
       expect(storage.files.objects.has(key)).toBe(false);
     });
 
-    it('refuses a part the archive does not have, and a list with a part missing or unknown', async () => {
+    it.each([
+      { name: 'before the first', part: 0 },
+      { name: 'after the last', part: 2 },
+    ])('refuses to sign a part $name', async ({ part }) => {
       const client = createClient(db, bob, { storage });
       const { createImportUpload } = await client.expectOk(CREATE, { size: 10 });
       const { key, uploadId } = createImportUpload;
-      const etag = storage.files.putPart(uploadId, 1, Buffer.alloc(10));
 
-      for (const part of [0, 2]) {
-        const refused = await client.expectError(SIGN, { key, uploadId, size: 10, part });
-        expect(refused.code).toBe(ErrorCode.BadUserInput);
-      }
-      const badLists = [
-        [],
-        [{ partNumber: 2, etag }],
-        [
-          { partNumber: 1, etag },
-          { partNumber: 3, etag },
+      const refused = await client.expectError(SIGN, { key, uploadId, size: 10, part });
+
+      expect(refused.code).toBe(ErrorCode.BadUserInput);
+    });
+
+    /** The ETag of the ten zeros the upload below is sent. */
+    const ZEROS_ETAG = `"${createHash('md5').update(Buffer.alloc(10)).digest('hex')}"`;
+
+    it.each([
+      { name: 'no parts', parts: [] },
+      { name: 'the first part missing', parts: [{ partNumber: 2, etag: ZEROS_ETAG }] },
+      {
+        name: 'a gap',
+        parts: [
+          { partNumber: 1, etag: ZEROS_ETAG },
+          { partNumber: 3, etag: ZEROS_ETAG },
         ],
-        [{ partNumber: 1, etag: '' }],
-        // Well formed, but not what the bucket was sent.
-        [{ partNumber: 1, etag: '"someone else"' }],
-      ];
-      for (const parts of badLists) {
-        const refused = await client.expectError(COMPLETE, { key, uploadId, parts });
-        expect(refused.code).toBe(ErrorCode.BadUserInput);
-      }
+      },
+      { name: 'an empty ETag', parts: [{ partNumber: 1, etag: '' }] },
+      { name: 'an ETag the bucket did not answer', parts: [{ partNumber: 1, etag: '"someone else"' }] },
+    ])('refuses to complete an upload with $name', async ({ parts }) => {
+      const client = createClient(db, bob, { storage });
+      const { createImportUpload } = await client.expectOk(CREATE, { size: 10 });
+      const { key, uploadId } = createImportUpload;
+      storage.files.putPart(uploadId, 1, Buffer.alloc(10));
+
+      const refused = await client.expectError(COMPLETE, { key, uploadId, parts });
+
+      expect(refused.code).toBe(ErrorCode.BadUserInput);
+      expect(storage.files.objects.has(key)).toBe(false);
+    });
+
+    it('answers completing an upload again as a success', async () => {
+      const client = createClient(db, bob, { storage });
+      const { createImportUpload } = await client.expectOk(CREATE, { size: 10 });
+      const { key, uploadId } = createImportUpload;
+      const parts = [{ partNumber: 1, etag: storage.files.putPart(uploadId, 1, Buffer.alloc(10)) }];
+      await client.expectOk(COMPLETE, { key, uploadId, parts });
+
+      const again = await client.expectOk(COMPLETE, { key, uploadId, parts });
+
+      expect(again.completeImportUpload).toBe(true);
+      expect(storage.files.objects.has(key)).toBe(true);
     });
 
     it('takes nothing from a signed-out caller', async () => {
