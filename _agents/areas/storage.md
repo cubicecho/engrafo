@@ -52,4 +52,4 @@ and B2 only when the rule says so; the app names the missing header
 
 `Storage.putFile` reads the file as it sends it, through `@aws-sdk/lib-storage`'s `Upload`: one
 PUT up to `STORAGE_DEFAULTS.filePartBytes`, parts past it, so what it holds in memory is
-`filePartBytes` × `filePartConcurrency` at most.
+about `filePartBytes` × `filePartConcurrency`, plus the part being cut.
