@@ -15,6 +15,7 @@ import { applyProcessingExtension } from '../processing/resolvers.ts';
 import { applySavedSearchesExtension } from '../saved-searches/resolvers.ts';
 import { applySearchExtension } from '../search/resolvers.ts';
 import { applySsoExtension } from '../sso/resolvers.ts';
+import { applyTablesExtension } from '../tables/resolvers.ts';
 import { applyTitleSuggestionExtension } from '../title-suggestion/resolvers.ts';
 import { applyTrashExtension } from '../trash/resolvers.ts';
 import { applyVisionExtension } from '../vision/resolvers.ts';
@@ -76,6 +77,7 @@ export function createSchema(db: DB): GeneratedData<DB, 'singularize'> {
   schema = applySsoExtension(schema);
   schema = applyApiKeysExtension(schema);
   schema = applyVisionExtension(schema);
+  schema = applyTablesExtension(schema);
   schema = applyTitleSuggestionExtension(schema);
   schema = applyTrashExtension(schema);
   schema = applyBackupExtension(schema);

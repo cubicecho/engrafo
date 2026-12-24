@@ -122,7 +122,7 @@ function serverConfig(overrides: Partial<typeof SERVER_CONFIG> = {}) {
 }
 
 /** Opens one of the page's tabs, found by the start of its name: a mark can follow it. */
-async function openTab(canvas: ReturnType<typeof within>, name: 'Preview' | 'Text' | 'History') {
+async function openTab(canvas: ReturnType<typeof within>, name: 'Preview' | 'Text' | 'Tables' | 'History') {
   const tab = await canvas.findByRole('tab', { name: new RegExp(`^${name}`) });
   await userEvent.click(tab);
   await waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'));
@@ -975,6 +975,108 @@ export const EbookOpensOnText: Story = {
     await expect(canvas.queryByRole('tab', { name: 'Preview' })).not.toBeInTheDocument();
     // An ebook has its text already: there are no pages for the vision model to look at.
     await expect(canvas.queryByRole('button', { name: /vision model/ })).not.toBeInTheDocument();
+  },
+};
+
+const MARKDOWN = {
+  originalFilename: 'fees.md',
+  mimeType: 'text/markdown',
+  contentKey: 'text/fees.txt',
+  contentBytes: TEXT.length,
+  contentFormat: ContentFormatEnum.Markdown,
+} satisfies Partial<Document>;
+
+const FEES = {
+  heading: 'Fees',
+  header: ['Item', 'Amount'],
+  rows: [['Late payment', '-4.50']],
+  csv: 'Item,Amount\r\nLate payment,-4.50\r\n',
+};
+
+/** Markdown with a table in it has a Tables tab, which the URL keeps like any other. */
+export const WithTables: Story = {
+  parameters: {
+    apolloClient: {
+      resolvers: {
+        Query: {
+          document: () => document(MARKDOWN),
+          documentFileUrl: () => textUrl(TEXT),
+          documentTables: () => [FEES],
+          serverConfig: serverConfig(),
+        },
+      },
+    },
+  },
+  play: async ({ canvas }) => {
+    await openTab(canvas, 'Tables');
+    await expect(canvas.getByTestId('search')).toHaveTextContent('?tab=tables');
+    await expect(canvas.getByRole('heading', { level: 3, name: 'Fees' })).toBeInTheDocument();
+    await expect(canvas.getByRole('cell', { name: 'Late payment' })).toBeInTheDocument();
+  },
+};
+
+/** Markdown with no table has no Tables tab, and a link to it lands on the text. */
+export const WithoutTables: Story = {
+  parameters: {
+    router: { initialEntries: [`${documentPath(ID)}?tab=tables`] },
+    apolloClient: {
+      resolvers: {
+        Query: {
+          document: () => document(MARKDOWN),
+          documentFileUrl: () => textUrl(TEXT),
+          documentTables: () => [],
+          serverConfig: serverConfig(),
+        },
+      },
+    },
+  },
+  play: async ({ canvas }) => {
+    await waitFor(() => expect(canvas.getByRole('tab', { name: 'Text' })).toHaveAttribute('aria-selected', 'true'));
+    await expect(canvas.queryByRole('tab', { name: 'Tables' })).not.toBeInTheDocument();
+  },
+};
+
+/** Tables that could not be read keep their tab, which says why instead of looking like none. */
+export const TablesRefused: Story = {
+  parameters: {
+    apolloClient: {
+      resolvers: {
+        Query: {
+          document: () => document(MARKDOWN),
+          documentFileUrl: () => textUrl(TEXT),
+          documentTables: () => {
+            throw new Error('This text is too large to read tables from');
+          },
+          serverConfig: serverConfig(),
+        },
+      },
+    },
+  },
+  play: async ({ canvas }) => {
+    await openTab(canvas, 'Tables');
+    await expect(canvas.getByRole('alert')).toHaveTextContent('too large to read tables from');
+  },
+};
+
+/** Plain text cannot hold a table, so the server is not asked to look for one. */
+export const PlainTextIsNotAsked: Story = {
+  parameters: {
+    apolloClient: {
+      resolvers: {
+        Query: {
+          document: () => document({ ...MARKDOWN, contentFormat: ContentFormatEnum.Plain }),
+          documentFileUrl: () => textUrl(TEXT),
+          documentTables: () => {
+            throw new Error('Plain text must not be searched for tables');
+          },
+          serverConfig: serverConfig(),
+        },
+      },
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText(TEXT)).toBeInTheDocument();
+    await expect(canvas.queryByRole('tab', { name: 'Tables' })).not.toBeInTheDocument();
   },
 };
 

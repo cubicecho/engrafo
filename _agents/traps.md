@@ -56,6 +56,16 @@ is fixed so a trap can no longer happen, remove its entry.
   `FinishReason.Length`, wherever the reply is stored.
 - **Where:** `server/src/pipeline/steps/vision.ts`, `server/src/vision/ask.ts::askTextQuestion`
 
+### The Markdown parser can hang on a small file
+
+- **Symptom:** every request stalls while one document's page is open.
+- **Cause:** `mdast-util-from-markdown` cannot be interrupted, and its time is not in
+  proportion to the text: tens of KiB of unclosed `*` and `_` keep it busy for ten seconds
+  or more. A size cap does not prevent it.
+- **Avoid it by:** parsing Markdown only through `readTables`, which runs it on a thread and
+  stops it after `TABLE_DEFAULTS.timeoutSeconds`.
+- **Where:** `server/src/tables/read-tables.ts`, `server/src/tables/worker.ts`
+
 ### A word search that misses the index
 
 - **Symptom:** word searches get slow as the archive grows.
@@ -183,6 +193,16 @@ is fixed so a trap can no longer happen, remove its entry.
 - **Avoid it by:** keeping `node` and `dom` at `groupOrder: 0` and `storybook` at
   `groupOrder: 1`, and `fileParallelism: false` on the storybook project.
 - **Where:** `vitest.config.ts`, `app/vitest.config.ts`
+
+### Stories crash the browser on a host with no fonts
+
+- **Symptom:** a Storybook run dies with "browser connection was closed" on any story with a
+  text field, every time, even when it runs alone. In a screenshot no text is drawn.
+- **Cause:** the host has no fonts installed, so Chromium has none to draw with. Its headless
+  shell brings none.
+- **Avoid it by:** installing a font (`fonts-dejavu-core`), or pointing `FONTCONFIG_FILE` at a
+  config that names a folder holding one.
+- **Where:** `app/vitest.config.ts`
 
 ### An install writes a private registry into the lockfile
 

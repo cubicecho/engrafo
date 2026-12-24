@@ -22,7 +22,7 @@ const HEADING = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 /** A fence opening or closing a code block. A `#` line inside one is a comment, not a heading. */
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 /** YAML front matter: a `---` block at the very top. It is metadata, not text to find. */
-const FRONT_MATTER = /^---[ \t]*\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\n|$)/;
+export const FRONT_MATTER = /^---[ \t]*\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\n|$)/;
 /** What a breadcrumb puts between a heading and the one under it. */
 const BREADCRUMB_SEPARATOR = ' › ';
 

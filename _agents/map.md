@@ -55,6 +55,7 @@ types as it loads each file.
 | `server/src/metadata/` | The document date and receipt extractors, the receipts CSV, and the metadata edits |
 | `server/src/search/` | Passages (`chunk.ts`), the embedder, indexing, filters, hybrid search, browse |
 | `server/src/vision/` | The vision model: its settings row, listing an endpoint's models, a text-only question (`ask.ts`), and its resolvers |
+| `server/src/tables/` | The tables in a document's Markdown text: the parser (`find-tables.ts`), the thread it runs on (`read-tables.ts`, `worker.ts`), and the `documentTables` query |
 | `server/src/title-suggestion/` | Suggesting a title for a set of documents with the vision model |
 | `server/src/merge/` | Merging documents into one PDF (pikepdf and img2pdf through `python3`) |
 | `server/src/merge-suggestions/` | Suggested merges: the pure scorer, the model's check, the stored rows, the debounced job, and their resolvers |

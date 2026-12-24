@@ -35,6 +35,9 @@ whole product.
   range or a folder. Fields it is unsure of are left empty rather than guessed:
   a bare `$` is several currencies, and a document with no labelled total is
   not taken for a receipt.
+- **Tables** — the tables in a Markdown document, or in a scan the vision model
+  read as Markdown, are listed on a tab of their own, each to copy or download
+  as CSV.
 - **Folders** — file documents into folders, nested as deep as you like, and
   see the archive as a tree in the sidebar, on every page. Drag a document or a folder onto another folder,
   or use "Move to…". Names are unique within a folder, ignoring case, the way

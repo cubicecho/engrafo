@@ -49,6 +49,17 @@ export const TEXT_PREVIEW_DEFAULTS: Readonly<TextPreviewSettings> = Object.freez
   maxBytes: 524_288,
 });
 
+/** How much of a document's tables the page draws. */
+export interface TablePreviewSettings {
+  /** The most rows drawn of one table. The copy and the download have every row. */
+  maxRows: number;
+}
+
+/** What the tables card draws unless something says otherwise. */
+export const TABLE_PREVIEW_DEFAULTS: Readonly<TablePreviewSettings> = Object.freeze({
+  maxRows: 200,
+});
+
 /** How the upload panel sends files. */
 export interface UploadSettings {
   /**
