@@ -1,3 +1,32 @@
+# [7.0.0](https://github.com/cubicecho/engrafo/compare/v6.0.0...v7.0.0) (2026-12-24)
+
+* feat!: upload an import to the bucket in parts ([2b33776](https://github.com/cubicecho/engrafo/commit/2b33776bcaf60891094e483e3e3c1e4c2f6701c7))
+
+### Bug Fixes
+
+* answer completing an import upload twice as a success ([df851fb](https://github.com/cubicecho/engrafo/commit/df851fb56c1513021eec7554199d1674b9ad9e95))
+* answer starting an import twice with the same run ([463b9f5](https://github.com/cubicecho/engrafo/commit/463b9f5ece8693d1e2e07199402c190a78c2aa2d))
+* keep a finished upload when the call that starts its import hangs or is dropped ([520e99c](https://github.com/cubicecho/engrafo/commit/520e99c054adad55693430534f9b27cc48c9396f))
+* keep an import upload when a call to the server hangs or is dropped ([e62a3e8](https://github.com/cubicecho/engrafo/commit/e62a3e8fe5e10898a76ff01acfed65e83250e3c2))
+* **server:** refuse text nested too deeply for tables, and read tables with no pipe ([0b3defd](https://github.com/cubicecho/engrafo/commit/0b3defd405dcd6b86eae5d40a85233a98670786c))
+* try an upload again when the server fails, not only when it cannot be reached ([9f6f51e](https://github.com/cubicecho/engrafo/commit/9f6f51e922a3b38fa25f82c0da794247f97164ed))
+
+### Features
+
+* accept imports up to 50 GiB by default ([d0c36c3](https://github.com/cubicecho/engrafo/commit/d0c36c3111d35550e46c9fe82982ffa506de1206))
+* **app:** show a document's tables on a tab, to copy or save as CSV ([a40fcf8](https://github.com/cubicecho/engrafo/commit/a40fcf89fe2d53eb0f5ab3211aa1b34c505f9767))
+* read the tables in a document's Markdown text ([a892a07](https://github.com/cubicecho/engrafo/commit/a892a07620222741e61861cf508a24124c04d3ba))
+* stream files from the server to the bucket in parts ([8843d44](https://github.com/cubicecho/engrafo/commit/8843d44db553d8d6e61f30522cbf50117a7d7860))
+
+### BREAKING CHANGES
+
+* the bucket's CORS rule has to expose the ETag header before
+  an import works. RustFS, as the compose files set it up, and MinIO do so
+  already; on AWS S3, Cloudflare R2 and Backblaze B2 it has to be added.
+  In the GraphQL API, ImportUpload has uploadId, partSizeBytes and partCount in
+  place of uploadUrl and uploadHeaders; signImportPart, completeImportUpload and
+  abortImportUpload are new.
+
 # [6.0.0](https://github.com/cubicecho/engrafo/compare/v5.1.1...v6.0.0) (2026-12-18)
 
 * feat!: drop oidc_settings and the boot move from it ([119eda1](https://github.com/cubicecho/engrafo/commit/119eda15ba9707aedbc99f9878f22b7b77c0f338))
