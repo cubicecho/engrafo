@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dateOrder, envPositiveInteger, s3Config, s3ConfigProblem, watchConfig } from '../../core/config.ts';
-import { METADATA_DEFAULTS, WATCH_DEFAULTS } from '../../core/defaults.ts';
+import {
+  dateOrder,
+  envPositiveInteger,
+  maxImportBytes,
+  s3Config,
+  s3ConfigProblem,
+  watchConfig,
+} from '../../core/config.ts';
+import { BACKUP_DEFAULTS, METADATA_DEFAULTS, WATCH_DEFAULTS } from '../../core/defaults.ts';
+import { BYTES_PER_GIBIBYTE } from '../../core/wire.ts';
 import { DEFAULT_S3_PROVIDER, S3_PROVIDER_PRESETS } from '../../storage/providers.ts';
 
 const FALLBACK = 7;
@@ -21,6 +29,23 @@ describe('envPositiveInteger', () => {
     ['infinite', 'Infinity'],
   ])('falls back when the value is %s', (_name, value) => {
     expect(envPositiveInteger(value, FALLBACK)).toBe(FALLBACK);
+  });
+});
+
+describe('maxImportBytes', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('is 50 GiB when MAX_IMPORT_BYTES is unset', () => {
+    vi.stubEnv('MAX_IMPORT_BYTES', undefined);
+    expect(maxImportBytes()).toBe(BACKUP_DEFAULTS.maxImportBytes);
+    expect(maxImportBytes()).toBe(50 * BYTES_PER_GIBIBYTE);
+  });
+
+  it('is what MAX_IMPORT_BYTES says when it is set', () => {
+    vi.stubEnv('MAX_IMPORT_BYTES', '1024');
+    expect(maxImportBytes()).toBe(1024);
   });
 });
 

@@ -10,7 +10,9 @@ import type { Plugin } from 'vite';
  *
  * So the harness serves the bucket instead. A story picks its outcome by which path it puts to:
  *
- * - `MOCK_BUCKET_OK` — 204, the upload lands
+ * - `MOCK_BUCKET_OK` — 204 with an ETag, the upload lands
+ * - `MOCK_BUCKET_NO_ETAG` — 204 without one, what a CORS rule that does not expose it looks like
+ * - `MOCK_BUCKET_HANGS` — never answers, to look at or cancel an upload on its way
  * - `MOCK_BUCKET_DENIED` — 403, what an expired signature looks like from the browser, to a PUT
  *   and to the GET that reads a document's text back
  *
@@ -18,13 +20,18 @@ import type { Plugin } from 'vite';
  * component whose failure branch nobody has ever watched render.
  */
 export const MOCK_BUCKET_OK = '/__mock-bucket/ok';
+export const MOCK_BUCKET_NO_ETAG = '/__mock-bucket/no-etag';
+export const MOCK_BUCKET_HANGS = '/__mock-bucket/hangs';
 export const MOCK_BUCKET_DENIED = '/__mock-bucket/denied';
+
+/** What every part's PUT is answered with. A bucket's own is a hash of the part. */
+export const MOCK_BUCKET_ETAG = '"mock-etag"';
 
 const HTTP_NO_CONTENT = 204;
 const HTTP_FORBIDDEN = 403;
 
 /**
- * The Vite plugin that serves the mock bucket's two paths.
+ * The Vite plugin that serves the mock bucket's paths.
  *
  * @returns A plugin answering every request under `/__mock-bucket/` and passing everything else on.
  */
@@ -42,6 +49,12 @@ export function mockBucket(): Plugin {
         // panel sits at a progress bar that never finishes.
         request.resume();
         request.on('end', () => {
+          if (request.url?.startsWith(MOCK_BUCKET_HANGS)) {
+            return;
+          }
+          if (request.url?.startsWith(MOCK_BUCKET_OK)) {
+            response.setHeader('ETag', MOCK_BUCKET_ETAG);
+          }
           response.statusCode = request.url?.startsWith(MOCK_BUCKET_DENIED) ? HTTP_FORBIDDEN : HTTP_NO_CONTENT;
           response.end();
         });

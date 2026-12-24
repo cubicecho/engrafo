@@ -203,7 +203,7 @@ domain.
 | `PORT` | `3004` | Port the server listens on. |
 | `DB_CONNECT_TIMEOUT_MS` | `60000` | How long boot waits for Postgres before giving up. |
 | `MAX_UPLOAD_BYTES` | `104857600` | Largest accepted upload, 100 MiB by default. |
-| `MAX_IMPORT_BYTES` | `1073741824` | Largest archive **Settings → Backup** imports, 1 GiB by default. The archive goes to the bucket in one PUT, which AWS caps at 5 GiB and B2 at 5 GB; uploading in parts is [#88](https://github.com/cubicecho/engrafo/issues/88). |
+| `MAX_IMPORT_BYTES` | `53687091200` | Largest archive **Settings → Backup** imports, 50 GiB by default. |
 | `OCR_ENABLED` | `true` | Set to `false` to turn OCR off. Also needs `ocrmypdf` on PATH — the image has it. |
 | `OCR_DEFAULT` | `true` | Whether the upload form's OCR toggle starts on. |
 | `OCR_LANGUAGES` | `eng` | Tesseract languages joined with `+` (`eng+deu`). Each needs its traineddata installed. |
@@ -258,31 +258,54 @@ both buckets and logs a `[storage]` line naming the variable if one does not ans
 
 Two buckets have to exist before the first start: `S3_BUCKET` and `S3_TEXT_BUCKET`
 (default `<bucket>-text`). The key needs to get, put, head and delete objects in both,
-and to head the buckets (on AWS, `s3:ListBucket`) for the boot check. On a hosted service,
+and to head the buckets (on AWS, `s3:ListBucket`) for the boot check. On AWS, give it
+`s3:AbortMultipartUpload` too, so an upload in parts that fails can be cleaned up. On a hosted service,
 `S3_PUBLIC_ENDPOINT` is usually the same as `S3_ENDPOINT` and can be left out.
 
 **The bucket has to answer CORS.** The browser uploads straight to the bucket with a
 presigned PUT and reads document text with a presigned GET, both from the page's
 origin. Without a CORS rule, uploads fail in the browser while everything on the server
 works. Allow `GET`, `PUT` and `HEAD` from the address you open Engrafo at, with the
-`content-type` header. Allowing any origin is fine, because the signed URL is the credential and
+`content-type` header, and expose the `ETag` response header: an import
+(**Settings → Backup**) goes up in parts, and the browser has to read each part's `ETag` to
+put them together. Without it, everything but importing works. Allowing any origin is fine, because the signed URL is the credential and
 neither request carries cookies.
 
-- **RustFS:** the compose files set `RUSTFS_CORS_ALLOWED_ORIGINS: "*"`.
-- **MinIO:** recent releases answer CORS for every origin by default. Older ones take
-  `MINIO_API_CORS_ALLOW_ORIGIN`.
+- **RustFS:** the compose files set `RUSTFS_CORS_ALLOWED_ORIGINS: "*"`, which
+  exposes `ETag` as well.
+- **MinIO:** recent releases answer CORS for every origin and expose `ETag` by default. Older
+  ones take `MINIO_API_CORS_ALLOW_ORIGIN`.
 - **AWS S3 and R2:** add a CORS configuration to both buckets, for example:
 
   ```json
   [{ "AllowedOrigins": ["https://engrafo.example.com"], "AllowedMethods": ["GET", "PUT", "HEAD"],
-     "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
+     "AllowedHeaders": ["content-type"], "ExposeHeaders": ["ETag"], "MaxAgeSeconds": 3600 }]
   ```
 
   `aws s3api put-bucket-cors --bucket <bucket> --cors-configuration '{"CORSRules": [ … ]}'`
   on AWS; on R2, paste the list into the bucket's **Settings → CORS policy**.
 - **Backblaze B2:** set the rule with the B2 CLI (`b2 bucket update --cors-rules`) or in the
   bucket's CORS settings, and make sure it covers the S3-compatible API, not only B2's native
-  one. The rule's `allowedOperations` are `s3_get`, `s3_put` and `s3_head`.
+  one. The rule's `allowedOperations` are `s3_get`, `s3_put` and `s3_head`,
+  and its `exposeHeaders` is `["etag"]`.
+
+**Unfinished uploads.** Cancelling an import, or one that fails, removes the parts already
+sent. Closing the tab part-way does not: the parts stay in `S3_BUCKET`, take up space and are
+not listed as files. Let the bucket remove them after a few days, which never touches a
+finished file:
+
+- **R2** and **MinIO** do so by default, after seven days and one day.
+- **AWS S3:** add a lifecycle rule. The command replaces the bucket's lifecycle rules, so add
+  this one to any it already has:
+
+  ```bash
+  aws s3api put-bucket-lifecycle-configuration --bucket <bucket> --lifecycle-configuration \
+    '{"Rules":[{"ID":"unfinished-uploads","Status":"Enabled","Filter":{"Prefix":""},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":7}}]}'
+  ```
+
+- **RustFS** accepts the same command with `--endpoint-url <S3_ENDPOINT>`.
+- **Backblaze B2:** set `daysFromStartingToCancelingUnfinishedLargeFiles` in the bucket's
+  lifecycle rules.
 
 ### The watched folder
 
@@ -410,8 +433,10 @@ where missing, a document whose checksum is already in your archive is skipped
 folder is numbered, and dates and receipts you corrected by hand are kept. Each
 imported document is processed again like a new upload, so OCR and the search
 index run with this instance's settings; a large import takes a while to settle.
-The importer also takes a `.tar.gz`. Folder sharing with MCP is not restored:
-share again what you want an agent to read.
+The importer also takes a `.tar.gz`. The archive goes up in parts, so a dropped
+connection costs only the parts it was sending; keep the tab open until the upload
+is done. Folder sharing with MCP is not restored: share again what you want an
+agent to read.
 
 An export is per account, and the database dump plus bucket sync remains the way
 to back up the instance itself (accounts, API keys, sign-in settings).

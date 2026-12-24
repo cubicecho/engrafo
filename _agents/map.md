@@ -75,6 +75,7 @@ types as it loads each file.
 | `app/src/components/domain/` | Engrafo's own components: the archive tree and sidebar, saved searches, the upload panel, the document cards, the merge and suggestion UI, the settings sections, the dialogs |
 | `app/src/components/` | cubeui shells (`page-layout.tsx`, `load-state.tsx`, …), vendored |
 | `app/src/components/ui/` | cubeui and shadcn primitives, vendored |
+| `app/src/consts.ts`, `app/src/defaults.ts` | Facts several modules share, and tunables |
 | `app/src/lib/` | Client logic by concept: Apollo, auth, upload, archive and folder tree, search filters, saved searches, trash, merge and suggestions, thumbnails, receipts, routes, `clientId()` (`id.ts`) |
 | `app/.storybook/` | Storybook config and the Apollo and mock-bucket setup stories run on |
 

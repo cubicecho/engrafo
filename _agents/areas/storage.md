@@ -43,4 +43,13 @@ naming the variable; it never stops the server.
 ## The bucket has to answer CORS, and RustFS does not unless told to
 
 Every compose file sets `RUSTFS_CORS_ALLOWED_ORIGINS: "*"`, and
-`server/src/__tests__/storage/compose-cors.test.ts` fails on one that does not.
+`server/src/__tests__/storage/compose-cors.test.ts` fails on one that does not. An
+upload in parts also needs `ETag` exposed, which RustFS and MinIO do on their own and AWS, R2
+and B2 only when the rule says so; the app names the missing header
+(`app/src/lib/upload-parts.ts::MissingEtagError`).
+
+## A file is streamed, in parts when it is large
+
+`Storage.putFile` reads the file as it sends it, through `@aws-sdk/lib-storage`'s `Upload`: one
+PUT up to `STORAGE_DEFAULTS.filePartBytes`, parts past it, so what it holds in memory is
+about `filePartBytes` × `filePartConcurrency`, plus the part being cut.

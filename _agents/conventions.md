@@ -11,7 +11,7 @@ preferences for this project.
 |---|---|---|
 | P21 (folders by concept) | `app/src/components/` is split by role: `ui/` (vendored primitives), the cubeui shells beside it, `layouts/` and `domain/` | It is the cubeui registry's layout, so `shadcn add` writes where the files are |
 | P37 (vendored code in `vendor/`) | Vendored cubeui and shadcn files are committed where `shadcn add` writes them, with Biome turned off for them, not in a `vendor/` folder ([the map's list](map.md#generated-and-vendored)) | `shadcn add` updates them in place, so moving them would cut them off from the registry |
-| P16 (a `consts` module) | Unit conversions and `HttpStatus` live in `server/src/core/wire.ts` | The module was named for what it holds before the rule; one module still holds them all |
+| P16 (a `consts` module) | The server's unit conversions and `HttpStatus` live in `server/src/core/wire.ts`; the app's are in `app/src/consts.ts` | The module was named for what it holds before the rule; one module still holds all the server's |
 | P39 (comments describe, never argue) | Comments explain why, as `AGENTS.md` asks: "Comments explain *why*. The code already says what." | Much of the code's shape is a deliberate answer to a trap or a service's quirk, and the comment is what stops the next change undoing it |
 | `cubicecho_typescript` (relative imports carry `.ts`) | Only in `server/` and `db/`. `app/` omits the extension | `app/` is bundled by Vite; `server/` and `db/` are loaded by Node, which strips types and needs the real file name |
 | `cubicecho-backend` (images on GHCR) | Docker Hub is the primary registry, GHCR a copy | [0008](decisions/0008-docker-hub-primary-registry.md) |
@@ -25,7 +25,7 @@ preferences for this project.
 | GraphQL server | `graphql-yoga` on Express, the schema from `@vantreeseba/drizzle-graphql` | Apollo Server, hand-written CRUD | [0001](decisions/0001-graphql-schema-generated-from-drizzle.md) |
 | GraphQL client | Apollo Client 4, types from graphql-codegen | urql, hand-written fetches | |
 | Auth | `better-auth` and its plugins (magic link, `@better-auth/api-key`, `@better-auth/sso`, `@cubicecho/better-auth-oidc-pairing`) | `jose` in app code, hand-rolled tokens | [0007](decisions/0007-better-auth-through-graphql.md). `jose` is a dev dependency for tests only |
-| Object storage | `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` | `minio`, provider SDKs | Any S3-compatible service is a preset (`server/src/storage/providers.ts`) |
+| Object storage | `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner` and, for a file streamed from disk, `@aws-sdk/lib-storage` | `minio`, provider SDKs | Any S3-compatible service is a preset (`server/src/storage/providers.ts`) |
 | Model calls | `@cubicecho/agent-core` (`server/src/vision/ask.ts`) | Calling `openai` directly | It owns endpoint probing, key handling and retries without a refused parameter |
 | HTTP plumbing | `@cubicecho/server-kit/http` (so far only `createStaticHandler`, which serves the built client) | A handler of Engrafo's own | Code two cubicecho servers need lives in the kit; its handler answers 500 for a file it cannot read and 404 for a missing hashed bundle |
 | MCP | `@cubicecho/mcp-host` | The MCP SDK's server directly | It serves both protocol eras on one URL |

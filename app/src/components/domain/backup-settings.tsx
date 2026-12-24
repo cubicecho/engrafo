@@ -14,15 +14,15 @@ import { FilePicker } from '@/components/ui/file-picker';
 import type { PickedFile } from '@/components/ui/file-picker-base';
 import { Download } from '@/components/ui/icons';
 import { Progress } from '@/components/ui/progress';
-import { POLLING_DEFAULTS } from '@/defaults';
+import { PART_UPLOAD_DEFAULTS, POLLING_DEFAULTS } from '@/defaults';
 import { messageOf } from '@/lib/error-message';
 import { formatBytes, formatCount, formatDateTime } from '@/lib/format';
-import { putFile } from '@/lib/upload';
+import { retryWhenDropped, uploadParts, withTimeLimit } from '@/lib/upload-parts';
 
 // Settings' Backup tab: the whole archive out as one tar, and an export back in. Neither passes
 // the bytes through GraphQL. The export is a single-use link the browser follows and streams to
 // disk itself, because a session is a bearer token a plain link cannot carry; the import is PUT
-// straight to the bucket, then read there by the server in the background while this polls.
+// straight to the bucket in parts, then read there by the server in the background while this polls.
 
 const ImportJobFields = graphql(`
   fragment ImportJobFields on ImportJob {
@@ -65,12 +65,28 @@ export const CreateImportUpload = graphql(`
   mutation CreateImportUpload($sizeBytes: Float!) {
     createImportUpload(sizeBytes: $sizeBytes) {
       key
-      uploadUrl
-      uploadHeaders {
-        name
-        value
-      }
+      uploadId
+      partSizeBytes
+      partCount
     }
+  }
+`);
+
+export const SignImportPart = graphql(`
+  mutation SignImportPart($key: String!, $uploadId: String!, $sizeBytes: Float!, $partNumber: Int!) {
+    signImportPart(key: $key, uploadId: $uploadId, sizeBytes: $sizeBytes, partNumber: $partNumber)
+  }
+`);
+
+export const CompleteImportUpload = graphql(`
+  mutation CompleteImportUpload($key: String!, $uploadId: String!, $parts: [ImportPartInput!]!) {
+    completeImportUpload(key: $key, uploadId: $uploadId, parts: $parts)
+  }
+`);
+
+export const AbortImportUpload = graphql(`
+  mutation AbortImportUpload($key: String!, $uploadId: String!) {
+    abortImportUpload(key: $key, uploadId: $uploadId)
   }
 `);
 
@@ -83,6 +99,18 @@ export const StartImport = graphql(`
 `);
 
 const PERCENT = 100;
+
+const { requestTimeoutSeconds, completeTimeoutSeconds } = PART_UPLOAD_DEFAULTS;
+
+/**
+ * The Apollo context that ends a request when a signal fires.
+ *
+ * @param signal - Ends it.
+ * @returns The context, to pass as a call's `context`.
+ */
+function stoppedBy(signal: AbortSignal) {
+  return { fetchOptions: { signal } };
+}
 
 /** The name a download is saved as, matching what the server's own header says. */
 export function exportFilename(now: Date): string {
@@ -186,6 +214,15 @@ function ImportItems({ title, items }: { title: string; items: ImportJobFieldsFr
   );
 }
 
+/** An archive on its way to the bucket. */
+interface ImportUploadState {
+  name: string;
+  /** The fraction sent so far, from 0 to 1. */
+  progress: number;
+  /** Stops it. Null once every part is sent, when there is nothing left to stop. */
+  cancel: (() => void) | null;
+}
+
 interface ImportCardProps {
   /** `serverConfig.maxImportBytes`. */
   maxImportBytes: number;
@@ -197,8 +234,11 @@ export function ImportCard({ maxImportBytes }: ImportCardProps) {
   const latest = useQuery(LatestImport);
   const { startPolling, stopPolling } = latest;
   const [createUpload] = useMutation(CreateImportUpload);
+  const [signPart] = useMutation(SignImportPart);
+  const [completeUpload] = useMutation(CompleteImportUpload);
+  const [abortUpload] = useMutation(AbortImportUpload);
   const [startImport] = useMutation(StartImport);
-  const [upload, setUpload] = useState<{ name: string; progress: number } | null>(null);
+  const [upload, setUpload] = useState<ImportUploadState | null>(null);
   const [error, setError] = useState<string | undefined>();
 
   const job = latest.data?.latestImport ?? null;
@@ -212,34 +252,92 @@ export function ImportCard({ maxImportBytes }: ImportCardProps) {
     return () => stopPolling();
   }, [running, startPolling, stopPolling]);
 
+  /**
+   * Puts an archive in the bucket and answers its key. The parts of one that fails or is cancelled are
+   * dropped, as long as the server can be reached to say so.
+   */
+  async function uploadArchive(name: string, archive: Blob, cancellation: AbortController): Promise<string> {
+    const { signal } = cancellation;
+    const cancel = () => cancellation.abort();
+    const sizeBytes = archive.size;
+    setUpload({ name, progress: 0, cancel });
+    const { data } = await withTimeLimit(
+      (stop) => createUpload({ variables: { sizeBytes }, context: stoppedBy(stop) }),
+      { signal, timeoutSeconds: requestTimeoutSeconds },
+    );
+    if (!data) {
+      throw new Error('The server returned no upload');
+    }
+    const { key, uploadId, ...plan } = data.createImportUpload;
+    try {
+      const parts = await uploadParts(archive, plan, {
+        signal,
+        signPart: async (partNumber, stop) => {
+          const variables = { key, uploadId, sizeBytes, partNumber };
+          const signed = await signPart({ variables, context: stoppedBy(stop) });
+          if (!signed.data) {
+            throw new Error('The server returned no upload URL');
+          }
+          return signed.data.signImportPart;
+        },
+        onProgress: (progress) => setUpload({ name, progress, cancel }),
+      });
+      setUpload({ name, progress: 1, cancel: null });
+      const complete = () =>
+        withTimeLimit((stop) => completeUpload({ variables: { key, uploadId, parts }, context: stoppedBy(stop) }), {
+          signal,
+          timeoutSeconds: completeTimeoutSeconds,
+        });
+      // A try whose answer was lost may have worked, and completing again is then a success.
+      await retryWhenDropped(complete, { signal });
+      return key;
+    } catch (failure) {
+      // Best effort: parts this leaves behind are the bucket's own cleanup rule's to remove.
+      const abort = (stop: AbortSignal) => abortUpload({ variables: { key, uploadId }, context: stoppedBy(stop) });
+      await withTimeLimit(abort, { timeoutSeconds: requestTimeoutSeconds }).catch(() => undefined);
+      throw failure;
+    }
+  }
+
+  /** Starts reading an uploaded archive in, and shows the run. */
+  async function startRun(key: string, signal: AbortSignal) {
+    const start = () =>
+      withTimeLimit((stop) => startImport({ variables: { key }, context: stoppedBy(stop) }), {
+        signal,
+        timeoutSeconds: requestTimeoutSeconds,
+      });
+    // A try whose answer was lost may have started the run, and starting again then answers that run.
+    const { data } = await retryWhenDropped(start, { signal });
+    if (data) {
+      client.writeQuery({ query: LatestImport, data: { latestImport: data.importArchive } });
+    }
+  }
+
   async function importFile(file: PickedFile) {
     setError(undefined);
     if (file.size > maxImportBytes) {
       setError(`${file.name} is ${formatBytes(file.size)}; an import takes up to ${formatBytes(maxImportBytes)}.`);
       return;
     }
+    const cancellation = new AbortController();
     try {
       if (!file.blob) {
         throw new Error('The browser did not hand over the file');
       }
-      setUpload({ name: file.name, progress: 0 });
-      const { data } = await createUpload({ variables: { sizeBytes: file.size } });
-      if (!data) {
-        throw new Error('The server returned no upload');
-      }
-      const { key, uploadUrl, uploadHeaders } = data.createImportUpload;
-      await putFile(uploadUrl, file.blob, uploadHeaders, (progress) => setUpload({ name: file.name, progress }));
-      const started = await startImport({ variables: { key } });
-      if (started.data) {
-        client.writeQuery({ query: LatestImport, data: { latestImport: started.data.importArchive } });
-      }
+      const key = await uploadArchive(file.name, file.blob, cancellation);
+      await startRun(key, cancellation.signal);
     } catch (failure) {
-      setError(messageOf(failure) ?? 'The import could not start');
+      const wasCancelled = cancellation.signal.aborted;
+      if (!wasCancelled) {
+        setError(messageOf(failure) ?? 'The import could not start');
+      }
     } finally {
       setUpload(null);
     }
   }
 
+  const cancelUpload = upload?.cancel ?? null;
+  const canCancel = cancelUpload !== null;
   return (
     <CardLayout
       level={2}
@@ -249,11 +347,23 @@ export function ImportCard({ maxImportBytes }: ImportCardProps) {
       contentSlot={
         <>
           {upload ? (
-            <Progress
-              value={upload.progress * PERCENT}
-              label={`${upload.name} upload progress`}
-              valueLabel={`${Math.round(upload.progress * PERCENT)}%`}
-            />
+            <div className="flex items-center gap-4">
+              <Progress
+                className="flex-1"
+                value={upload.progress * PERCENT}
+                label={`${upload.name} upload progress`}
+                valueLabel={`${Math.round(upload.progress * PERCENT)}%`}
+              />
+              {canCancel && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  content="Cancel"
+                  aria-label="Cancel upload"
+                  onClick={cancelUpload}
+                />
+              )}
+            </div>
           ) : running ? null : (
             <FilePicker
               label="Drop an export here, or click to choose"

@@ -48,7 +48,8 @@ path Vite will serve.
 
 `putFile` does a real `XMLHttpRequest` PUT, and mocking the GraphQL either side of it
 leaves exactly the interesting part untested. `app/.storybook/mock-bucket.ts` is a Vite
-middleware answering `/__mock-bucket/ok` with 204 and `/__mock-bucket/denied` with 403, so
+middleware answering `/__mock-bucket/ok` with 204 and an `ETag`, `/__mock-bucket/no-etag` with 204 and
+none, `/__mock-bucket/denied` with 403 and `/__mock-bucket/hangs` never, so
 the upload panel's whole path — presign, PUT, progress, complete — is a story. It is
 registered twice: `app/.storybook/main.ts::viteFinal` for the dev server, and again in
 `app/vitest.config.ts`, because the addon does not carry it across.

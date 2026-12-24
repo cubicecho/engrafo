@@ -17,6 +17,7 @@ import { importArchive } from '../../backup/import.ts';
 import type { Manifest } from '../../backup/manifest.ts';
 import { type Backups, createBackups, createExportLinks, type ImportJob } from '../../backup/state.ts';
 import { readTar } from '../../backup/tar.ts';
+import { BACKUP_DEFAULTS } from '../../core/defaults.ts';
 import { ErrorCode } from '../../core/errors.ts';
 import { HttpStatus } from '../../core/wire.ts';
 import { createApp } from '../../http/app.ts';
@@ -447,22 +448,48 @@ describe('backups', () => {
   });
 
   describe('the import through GraphQL', () => {
-    it('signs the upload, runs in the background, and reports on itself', async () => {
+    const CREATE = `mutation ($size: Float!) {
+      createImportUpload(sizeBytes: $size) { key uploadId partSizeBytes partCount }
+    }`;
+    const SIGN = `mutation ($key: String!, $uploadId: String!, $size: Float!, $part: Int!) {
+      signImportPart(key: $key, uploadId: $uploadId, sizeBytes: $size, partNumber: $part)
+    }`;
+    const COMPLETE = `mutation ($key: String!, $uploadId: String!, $parts: [ImportPartInput!]!) {
+      completeImportUpload(key: $key, uploadId: $uploadId, parts: $parts)
+    }`;
+    const ABORT = `mutation ($key: String!, $uploadId: String!) {
+      abortImportUpload(key: $key, uploadId: $uploadId)
+    }`;
+
+    /** The length a fake part URL was signed for. */
+    const signedLength = (url: string) => Number(new URL(url).searchParams.get('length'));
+
+    it('takes the upload in parts, runs in the background, and reports on itself', async () => {
       await seedAlice();
-      const tar = await exportTar(db, storage, alice);
+      // Two parts: a tar ends in as many zeros as it likes.
+      const tar = Buffer.concat([await exportTar(db, storage, alice), Buffer.alloc(BACKUP_DEFAULTS.importPartBytes)]);
       const backups = createBackups();
       const client = createClient(db, bob, { storage, events, backups });
 
-      const { createImportUpload } = await client.expectOk(
-        'mutation ($size: Float!) { createImportUpload(sizeBytes: $size) { key uploadUrl uploadHeaders { name value } } }',
-        { size: tar.length },
-      );
-      expect(createImportUpload.key).toMatch(new RegExp(`^imports/${bob}/`));
-      await storage.files.put(createImportUpload.key, tar, 'application/x-tar');
+      const { createImportUpload } = await client.expectOk(CREATE, { size: tar.length });
+      const { key, uploadId, partSizeBytes, partCount } = createImportUpload;
+      expect(key).toMatch(new RegExp(`^imports/${bob}/`));
+      expect(partCount).toBe(2);
+
+      const parts = [];
+      for (let partNumber = 1; partNumber <= partCount; partNumber += 1) {
+        const body = tar.subarray((partNumber - 1) * partSizeBytes, partNumber * partSizeBytes);
+        const { signImportPart } = await client.expectOk(SIGN, { key, uploadId, size: tar.length, part: partNumber });
+        expect(signedLength(signImportPart)).toBe(body.length);
+        parts.push({ partNumber, etag: storage.files.putPart(uploadId, partNumber, body) });
+      }
+      expect(storage.files.objects.has(key)).toBe(false);
+      await client.expectOk(COMPLETE, { key, uploadId, parts });
+      expect(storage.files.objects.get(key)?.body.equals(tar)).toBe(true);
 
       const { importArchive: started } = await client.expectOk(
         'mutation ($key: String!) { importArchive(key: $key) { id state } }',
-        { key: createImportUpload.key },
+        { key },
       );
       expect(started.state).toBe('RUNNING');
       await backups.imports.latest(bob)?.finished;
@@ -472,7 +499,7 @@ describe('backups', () => {
       );
       expect(latestImport).toMatchObject({ id: started.id, state: 'DONE', total: 2, imported: 2, failed: [] });
       // The uploaded archive is not kept once it has been read.
-      expect(storage.files.objects.has(createImportUpload.key)).toBe(false);
+      expect(storage.files.objects.has(key)).toBe(false);
     });
 
     it("answers someone else's upload, or none, as not found, and refuses one too large", async () => {
@@ -490,8 +517,174 @@ describe('backups', () => {
       });
       expect(none.code).toBe(ErrorCode.NotFound);
 
-      const huge = await client.expectError('mutation { createImportUpload(sizeBytes: 1e15) { key } }');
+      const huge = await client.expectError(CREATE, { size: 1e15 });
       expect(huge.code).toBe(ErrorCode.BadUserInput);
+      expect(huge.message).toContain('50 GiB import limit');
+      const empty = await client.expectError(CREATE, { size: 0 });
+      expect(empty.code).toBe(ErrorCode.BadUserInput);
+    });
+
+    it('drops the parts of an aborted upload, and aborting again changes nothing', async () => {
+      const client = createClient(db, bob, { storage });
+      const { createImportUpload } = await client.expectOk(CREATE, { size: 10 });
+      const { key, uploadId } = createImportUpload;
+      const etag = storage.files.putPart(uploadId, 1, Buffer.alloc(10));
+
+      await client.expectOk(ABORT, { key, uploadId });
+      expect(storage.files.uploads.size).toBe(0);
+      await client.expectOk(ABORT, { key, uploadId });
+
+      const late = await client.expectError(COMPLETE, { key, uploadId, parts: [{ partNumber: 1, etag }] });
+      expect(late.code).toBe(ErrorCode.NotFound);
+      expect(storage.files.objects.has(key)).toBe(false);
+    });
+
+    it("answers someone else's upload as not found on every call, and leaves it alone", async () => {
+      const { createImportUpload } = await createClient(db, alice, { storage }).expectOk(CREATE, { size: 10 });
+      const { key, uploadId } = createImportUpload;
+      const parts = [{ partNumber: 1, etag: storage.files.putPart(uploadId, 1, Buffer.alloc(10)) }];
+
+      const client = createClient(db, bob, { storage });
+      const sign = await client.expectError(SIGN, { key, uploadId, size: 10, part: 1 });
+      const complete = await client.expectError(COMPLETE, { key, uploadId, parts });
+      const abort = await client.expectError(ABORT, { key, uploadId });
+      expect([sign.code, complete.code, abort.code]).toEqual(Array(3).fill(ErrorCode.NotFound));
+      expect(storage.files.uploads.has(uploadId)).toBe(true);
+      expect(storage.files.objects.has(key)).toBe(false);
+    });
+
+    it.each([
+      { name: 'before the first', part: 0 },
+      { name: 'after the last', part: 2 },
+    ])('refuses to sign a part $name', async ({ part }) => {
+      const client = createClient(db, bob, { storage });
+      const { createImportUpload } = await client.expectOk(CREATE, { size: 10 });
+      const { key, uploadId } = createImportUpload;
+
+      const refused = await client.expectError(SIGN, { key, uploadId, size: 10, part });
+
+      expect(refused.code).toBe(ErrorCode.BadUserInput);
+    });
+
+    /** The ETag of the ten zeros the upload below is sent. */
+    const ZEROS_ETAG = `"${createHash('md5').update(Buffer.alloc(10)).digest('hex')}"`;
+
+    it.each([
+      { name: 'no parts', parts: [] },
+      { name: 'the first part missing', parts: [{ partNumber: 2, etag: ZEROS_ETAG }] },
+      {
+        name: 'a gap',
+        parts: [
+          { partNumber: 1, etag: ZEROS_ETAG },
+          { partNumber: 3, etag: ZEROS_ETAG },
+        ],
+      },
+      { name: 'an empty ETag', parts: [{ partNumber: 1, etag: '' }] },
+      { name: 'an ETag the bucket did not answer', parts: [{ partNumber: 1, etag: '"someone else"' }] },
+    ])('refuses to complete an upload with $name', async ({ parts }) => {
+      const client = createClient(db, bob, { storage });
+      const { createImportUpload } = await client.expectOk(CREATE, { size: 10 });
+      const { key, uploadId } = createImportUpload;
+      storage.files.putPart(uploadId, 1, Buffer.alloc(10));
+
+      const refused = await client.expectError(COMPLETE, { key, uploadId, parts });
+
+      expect(refused.code).toBe(ErrorCode.BadUserInput);
+      expect(storage.files.objects.has(key)).toBe(false);
+    });
+
+    it('answers completing an upload again as a success', async () => {
+      const client = createClient(db, bob, { storage });
+      const { createImportUpload } = await client.expectOk(CREATE, { size: 10 });
+      const { key, uploadId } = createImportUpload;
+      const parts = [{ partNumber: 1, etag: storage.files.putPart(uploadId, 1, Buffer.alloc(10)) }];
+      await client.expectOk(COMPLETE, { key, uploadId, parts });
+
+      const again = await client.expectOk(COMPLETE, { key, uploadId, parts });
+
+      expect(again.completeImportUpload).toBe(true);
+      expect(storage.files.objects.has(key)).toBe(true);
+    });
+
+    describe('starting an import again', () => {
+      const START = 'mutation ($key: String!) { importArchive(key: $key) { id state } }';
+
+      /** Bob's client, with one of alice's exports uploaded, and the reading of it held until `finish`. */
+      async function heldImport() {
+        await seedAlice();
+        const key = `imports/${bob}/archive.tar`;
+        await storage.files.put(key, await exportTar(db, storage, alice), 'application/x-tar');
+        let release = () => {};
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const files = {
+          ...storage.files,
+          getStream: async (streamKey: string) => {
+            await held;
+            return storage.files.getStream(streamKey);
+          },
+        };
+        const backups = createBackups();
+        const client = createClient(db, bob, { storage: { ...storage, files }, events, backups });
+        const finish = async () => {
+          release();
+          await backups.imports.latest(bob)?.finished;
+        };
+        return { client, key, finish };
+      }
+
+      it('answers the run that is going, and leaves it the archive', async () => {
+        const { client, key, finish } = await heldImport();
+        const { importArchive: first } = await client.expectOk(START, { key });
+
+        const { importArchive: again } = await client.expectOk(START, { key });
+
+        expect(again).toEqual(first);
+        await finish();
+        const { latestImport } = await client.expectOk('{ latestImport { id state imported error } }');
+        expect(latestImport).toEqual({ id: first.id, state: 'DONE', imported: 2, error: null });
+      });
+
+      it('answers one run to two calls at once', async () => {
+        const { client, key, finish } = await heldImport();
+
+        const [one, other] = await Promise.all([client.expectOk(START, { key }), client.expectOk(START, { key })]);
+
+        expect(other.importArchive.id).toBe(one.importArchive.id);
+        expect(storage.files.objects.has(key)).toBe(true);
+        await finish();
+      });
+
+      it('answers the finished run once the archive is gone', async () => {
+        const { client, key, finish } = await heldImport();
+        const { importArchive: first } = await client.expectOk(START, { key });
+        await finish();
+        expect(storage.files.objects.has(key)).toBe(false);
+
+        const { importArchive: again } = await client.expectOk(START, { key });
+
+        expect(again).toEqual({ id: first.id, state: 'DONE' });
+      });
+
+      it('refuses another archive while one is read, and drops only that one', async () => {
+        const { client, key, finish } = await heldImport();
+        const otherKey = `imports/${bob}/other.tar`;
+        await storage.files.put(otherKey, Buffer.from('tar'), 'application/x-tar');
+        await client.expectOk(START, { key });
+
+        const refused = await client.expectError(START, { key: otherKey });
+
+        expect(refused.code).toBe(ErrorCode.Conflict);
+        expect(storage.files.objects.has(otherKey)).toBe(false);
+        expect(storage.files.objects.has(key)).toBe(true);
+        await finish();
+      });
+    });
+
+    it('takes nothing from a signed-out caller', async () => {
+      const refused = await createClient(db, null, { storage }).expectError(CREATE, { size: 10 });
+      expect(refused.code).toBe(ErrorCode.Unauthenticated);
     });
   });
 });

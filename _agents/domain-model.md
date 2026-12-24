@@ -127,6 +127,7 @@ open row under it is one the model rejected; it stays so it is not asked about a
 `running`, then `done` or `failed`, in memory only, one at a time per user
 (`server/src/backup/state.ts::createImportJobs`). A restart forgets it; importing the
 same archive again finishes it, since a document already filed is skipped by checksum.
+Starting the user's latest run again, by its upload's key, answers that run.
 
 ## Invariants
 
@@ -344,6 +345,13 @@ table, `server/src/api-keys/resolvers.ts`.
 
 The whole archive as one tar file of originals, archive PDFs, text and metadata, which
 Import reads back. Owner: `server/src/backup/`.
+
+#### Import upload
+
+An export on its way into the files bucket, sent by the browser in parts. It is not there to
+import until its last part has arrived and it is completed; cancelled or failed, its parts are
+dropped. Owner: the bucket itself, which holds the parts (Engrafo keeps no row or memory of
+one), through `server/src/backup/resolvers.ts` and `server/src/backup/parts.ts::planParts`.
 
 ### Internals
 
